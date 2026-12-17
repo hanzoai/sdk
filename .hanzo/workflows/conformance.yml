@@ -9,7 +9,7 @@ on:
 jobs:
   validate-spec-and-fixtures:
     name: Wire Conformance & Spec Check
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
 
     steps:
       - name: Checkout repository
