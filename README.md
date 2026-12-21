@@ -240,7 +240,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Hanzo AI is led by CEO **Antje Worring** and CTO **Zach Kelling**.
 
-- **Corporate Address**: 1 Ferry Building, San Francisco, CA 94105
+- **Location**: San Francisco, CA
 - **Inquiries & Support**: [dev@hanzo.ai](mailto:dev@hanzo.ai) · [support@hanzo.ai](mailto:support@hanzo.ai)
 
 ---
