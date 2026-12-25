@@ -26,6 +26,28 @@ SPEC_FILE = ROOT_DIR / "spec" / "openapi.json"
 FIXTURES_DIR = ROOT_DIR / "conformance" / "fixtures"
 
 
+def zap_example(request: bytes) -> bytes:
+    """Replay the Rust subscription and Cloud's binary frames for any client IDs."""
+    canonical = bytes.fromhex((FIXTURES_DIR / "zap-subscribe.hex").read_text())
+    # The only variable parts of this public request are the promise and
+    # subscription IDs. Check all other bytes, including the zero cursor.
+    promise, subscription = request[20:24], request[45:49]
+    if len(request) != 75 or not any(promise) or not any(subscription):
+        raise ValueError("invalid subscription")
+    if request[:20] + canonical[20:24] + request[24:45] + canonical[45:49] + request[49:] != canonical:
+        raise ValueError("expected the leaderboard.feed fixture")
+    stream = bytearray()
+    for line in (FIXTURES_DIR / "zap-stream.hex").read_text().splitlines():
+        frame = bytearray.fromhex(line)
+        if len(frame) < 40 or int.from_bytes(frame[:4], "little") != len(frame) - 4:
+            raise ValueError("invalid ZAP fixture length")
+        frame[24:28] = promise
+        if len(frame) > 40:
+            frame[53:57] = subscription
+        stream.extend(frame)
+    return bytes(stream)
+
+
 class MockApiHandler(http.server.BaseHTTPRequestHandler):
     """Mock HTTP handler serving canonical conformance fixtures."""
 
@@ -79,6 +101,24 @@ class MockApiHandler(http.server.BaseHTTPRequestHandler):
         self._send_json(404, {"error": {"message": f"Route {path} not found", "type": "not_found"}})
 
     def do_POST(self) -> None:
+        if self.path == "/v1/zap":
+            if self.headers.get_content_type() != "application/zap":
+                self.send_error(415)
+                return
+            try:
+                if int(self.headers.get("Content-Length", "0")) != 75:
+                    raise ValueError("wrong request size")
+                wire = zap_example(self.rfile.read(75))
+            except ValueError:
+                self.send_error(400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zap")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(wire)
+            return
+
         auth = self.headers.get("Authorization", "")
         if not auth or auth == "Bearer invalid":
             with open(FIXTURES_DIR / "error_auth.json", "r", encoding="utf-8") as f:
@@ -156,6 +196,8 @@ def validate_fixtures() -> list[str]:
         return [f"Fixtures directory missing: {FIXTURES_DIR}"]
 
     required_fixtures = [
+        "zap-subscribe.hex",
+        "zap-stream.hex",
         "auth.json",
         "models_list.json",
         "chat_completion_request.json",
@@ -178,7 +220,13 @@ def validate_fixtures() -> list[str]:
             errors.append(f"Missing required fixture: {name}")
             continue
 
-        if name.endswith(".json"):
+        if name.endswith(".hex"):
+            try:
+                if not bytes.fromhex(fixture_path.read_text()):
+                    errors.append(f"Empty wire fixture: {name}")
+            except ValueError as exc:
+                errors.append(f"Invalid wire fixture {name}: {exc}")
+        elif name.endswith(".json"):
             try:
                 with open(fixture_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
@@ -240,6 +288,16 @@ def test_mock_endpoints(host: str = "127.0.0.1", port: int = 8080) -> list[str]:
     time.sleep(0.1)
 
     try:
+        # The Rust request and Go response form a canonical cross-language pair.
+        body = bytes.fromhex((FIXTURES_DIR / "zap-subscribe.hex").read_text())
+        expected = bytes.fromhex((FIXTURES_DIR / "zap-stream.hex").read_text())
+        req = urllib.request.Request(f"{base_url}/zap", data=body, headers={"Content-Type": "application/zap"})
+        with urllib.request.urlopen(req) as resp:
+            assert resp.status == 200
+            assert resp.headers.get_content_type() == "application/zap"
+            assert resp.read() == expected, "binary ZAP response mismatch"
+            print("    ✓ POST /v1/zap (ready, two pushes, end)")
+
         # Test 1: GET /v1/models (No Auth required)
         req = urllib.request.Request(f"{base_url}/models")
         with urllib.request.urlopen(req) as resp:
