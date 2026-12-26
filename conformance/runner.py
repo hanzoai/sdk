@@ -157,6 +157,7 @@ def validate_fixtures() -> list[str]:
 
     required_fixtures = [
         "auth.json",
+        "zap_transport.json",
         "models_list.json",
         "chat_completion_request.json",
         "chat_completion_response.json",
@@ -185,6 +186,18 @@ def validate_fixtures() -> list[str]:
                 if not data:
                     errors.append(f"Empty JSON fixture: {name}")
                 else:
+                    if name == "zap_transport.json":
+                        zap = data.get("zap", {})
+                        eps = zap.get("endpoints", {})
+                        if (
+                            data.get("grpc_enabled") is not False
+                            or eps.get("rpc") != "/v1/zap"
+                            or eps.get("ws") != "/v1/ws"
+                            or eps.get("sse") != "/v1/sse"
+                            or zap.get("content_type") != "application/x-zap"
+                            or zap.get("crypto", {}).get("session_ticket_magic") != "ZPT1"
+                        ):
+                            errors.append("zap_transport.json violates canonical /v1/zap zero-gRPC contract")
                     print(f"    ✓ {name} (valid JSON)")
             except Exception as e:
                 errors.append(f"Invalid JSON in {name}: {e}")

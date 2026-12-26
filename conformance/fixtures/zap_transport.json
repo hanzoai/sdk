@@ -1,0 +1,57 @@
+{
+  "spec": ["HIP-0119", "HIP-0128", "HIP-1482", "HIP-1501"],
+  "canonical_prefix": "/v1",
+  "forbidden_prefixes": ["/api/", "/v2/"],
+  "grpc_enabled": false,
+  "sidecar_required": false,
+  "zap": {
+    "wire_version": 1,
+    "envelope_version": 2,
+    "magic_hex": "5a415000",
+    "content_type": "application/x-zap",
+    "endpoints": {
+      "rpc": "/v1/zap",
+      "ws": "/v1/ws",
+      "sse": "/v1/sse",
+      "graphql": "/v1/graphql",
+      "mcp": "/v1/mcp"
+    },
+    "schemes": {
+      "direct_pq": "zap+pq://",
+      "webtransport": "https://zap.hanzo.ai/v1/zap",
+      "websocket": "wss://api.hanzo.ai/v1/ws",
+      "http2_rpc": "https://api.hanzo.ai/v1/zap",
+      "sse": "https://api.hanzo.ai/v1/sse"
+    },
+    "crypto": {
+      "kem": "ML-KEM-1024",
+      "signature": "ML-DSA-65",
+      "session_ticket_magic": "ZPT1",
+      "session_ticket_aead": "AES-256-GCM"
+    },
+    "methods": {
+      "AUTH": 1,
+      "PING": 2,
+      "TICKET": 3,
+      "SUBSCRIBE": 16,
+      "UNSUBSCRIBE": 17,
+      "ACK": 18,
+      "EVENT_PUSH": 19,
+      "GRAPHQL": 32,
+      "MCP": 33,
+      "NET_ATTACH": 512,
+      "NET_STATE": 513,
+      "NET_TASK_PUSH": 514,
+      "NET_SUBMIT": 515,
+      "NET_SETTLE_PUSH": 516,
+      "WF_ATTACH": 768,
+      "WF_READY": 769,
+      "WF_WAKE_PUSH": 770
+    },
+    "settlement": {
+      "chain": "hanzo-mainnet",
+      "chain_id": 36963,
+      "receipt_signature": "ML-DSA-65"
+    }
+  }
+}

@@ -24,7 +24,7 @@ Hanzo provides two distinct, complementary tiers across every major programming 
 | Language / Platform | Tier | Package | Installation | Repository | Docs |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Python** | Cloud & AI Flagship | `hanzoai` / `hanzo` | `pip install hanzoai` | [hanzoai/python-sdk](https://github.com/hanzoai/python-sdk) | [Python Docs](https://docs.hanzo.ai/docs/sdks/python) |
-| **TypeScript / Node** | Cloud & AI Flagship | `@hanzo/sdk` / `@hanzo/ai` | `npm install @hanzo/sdk` | [hanzo-js/sdk](https://github.com/hanzo-js/sdk) · [hanzoai/js-sdk](https://github.com/hanzoai/js-sdk) | [TypeScript Docs](https://docs.hanzo.ai/docs/sdks/typescript) |
+| **TypeScript / Node** | Cloud & AI Flagship | `hanzoai` / `@hanzo/ai` / `@hanzo/sdk` | `npm i hanzoai` | [hanzoai/js-sdk](https://github.com/hanzoai/js-sdk) · [hanzo-js/sdk](https://github.com/hanzo-js/sdk) | [TypeScript Docs](https://docs.hanzo.ai/docs/sdks/typescript) |
 | **Go** | Cloud & AI | `github.com/hanzoai/go-sdk` | `go get github.com/hanzoai/go-sdk` | [hanzo-go/sdk](https://github.com/hanzo-go/sdk) | [Go Docs](https://docs.hanzo.ai/docs/sdks/go) |
 | **Rust** | AI & Agents / Cloud | `hanzo-client` / `hanzo` | `cargo add hanzo-client` | [hanzo-rs/sdk](https://github.com/hanzo-rs/sdk) | [Rust Docs](https://docs.rs/hanzo-client) |
 | **PHP** | Cloud API | `hanzoai/hanzoai` | `composer require hanzoai/hanzoai` | [hanzo-php/sdk](https://github.com/hanzo-php/sdk) · [hanzoai/php-sdk](https://github.com/hanzoai/php-sdk) | [PHP Docs](https://docs.hanzo.ai/docs/sdks/php) |
@@ -53,7 +53,19 @@ Hanzo provides two distinct, complementary tiers across every major programming 
 
 ## Universal API Contract & Configuration
 
-Every official Hanzo SDK speaks the same HTTP/REST and SSE wire protocols:
+Every official Hanzo SDK speaks the canonical `/v1/<svc>` API surface ([HIP-0119](https://hips.hanzo.ai/hip-0119-hanzo-service-conventions) / [HIP-0128](https://hips.hanzo.ai/hip-0128-resource-surface-standard) — never `/api/*`, zero gRPC, zero sidecars) over **Pure-PQ Native Binary ZAP**, **HTTP/REST**, **WebSocket**, and **SSE**:
+
+### Canonical Transports (`/v1/zap`, `/v1/ws`, `/v1/sse`, `zap+pq://`)
+
+| Transport | Canonical Endpoint / Scheme | Content Type / Security | Use Case |
+| :--- | :--- | :--- | :--- |
+| **Native Binary ZAP (Direct)** | `zap+pq://<host>:<port>` | Pure-PQ TLS (`ML-KEM-1024` + `ML-DSA-65`), zero-copy binary | Inter-service, node (`:3692`), cloud (`:9653`), and Quasar HA coordination (`:9182`, [HIP-1482](https://hips.hanzo.ai/hip-1482-quasar-infrastructure-ha-fencing-and-poai-compute-receipts)) |
+| **ZAP over WebTransport / HTTP/2** | `POST https://api.hanzo.ai/v1/zap` · `https://zap.hanzo.ai/v1/zap` | `application/x-zap`, `ZPT1` stateless session tickets (`Method.TICKET`) | Primary full-duplex and unary zero-JSON RPC for Web, Desktop, CLI, and SDKs |
+| **Binary WebSocket Duplex** | `wss://api.hanzo.ai/v1/ws` | Binary ZAP frames (`ZPT1` ticket or IAM bearer) | Universal duplex fallback for browsers and NAT-traversed clients |
+| **HTTP/2 SSE Stream** | `GET https://api.hanzo.ai/v1/sse?topic=...` | `text/event-stream` | Cursor-resumable event streams and external SSE compatibility |
+| **Canonical REST / OpenAI Compat** | `https://api.hanzo.ai/v1/<svc>` | `application/json` | Generated `/v1` operations, OpenAI/Anthropic compatibility adapters |
+
+All Hanzo services are 100% zero-gRPC and zero-sidecar: infrastructure coordination (`hanzoai/ha` Quasar), durable tasks (`/v1/tasks`), observability (`/v1/o11y`), and object storage (`s3-archive` 8 TB tier) run natively over `/v1/<svc>` and Pure-PQ binary ZAP, with verifiable `ML-DSA-65` compute receipts settling to **Hanzo Network L1 (chain ID `36963`)**.
 
 ### Environment Variables
 
@@ -111,7 +123,7 @@ Verdict replies: `ALLOW`, `DENY`, or `MODIFY` with deterministic confidence scor
 This repository holds the canonical OpenAPI 3.1 specification and automated test fixtures to ensure 100% cross-language behavioral compatibility:
 
 - **`spec/openapi.json`**: Official OpenAPI 3.1 specification for `/v1`.
-- **`conformance/fixtures/`**: Wire test vectors for authentication headers, unary chat completions, SSE streaming events, tool calling, embeddings, Kai decisions, and error envelopes.
+- **`conformance/fixtures/`**: Wire test vectors for authentication headers, native binary ZAP transport (`zap_transport.json`), unary chat completions, SSE streaming events, tool calling, embeddings, Kai decisions, and error envelopes.
 - **`conformance/runner.py`**: Self-contained Python test harness and local mock server.
 
 ### Running the Conformance Suite Locally

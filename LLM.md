@@ -1,13 +1,12 @@
 # sdk — Hanzo SDK Umbrella Index & Conformance Suite
 
-**Org:** hanzoai · **Repo:** `hanzoai/sdk` (fork: `zooqueen/sdk`)
-**Canonical Path:** `/Users/a/work/hanzo/hanzoai/sdk`
+**Org:** hanzoai · **Repo:** `hanzoai/sdk`
+**Canonical Factory ZT Remote:** `git@git.hanzo.zt:hanzoai/sdk.git`
 
-## Executive Leadership & Co-CEOs
-- **Co-CEOs**: Hanzo AI is co-led by **Antje Worring** and **Zach Kelling**.
-  - **Antje Worring**: Co-CEO ([LinkedIn](https://www.linkedin.com/in/antje-worring/) · [GitHub: zooqueen](https://github.com/zooqueen)) — corporate leadership, operations, ecosystem partnerships, and strategic execution.
-  - **Zach Kelling**: Co-CEO & Founding CTO ([LinkedIn](https://www.linkedin.com/in/zeekay/) · [GitHub: zeekay](https://github.com/zeekay)) — foundational architecture, engineering, systems, and open-source models.
-- **Location**: `San Francisco, CA` (do not share street addresses publicly).
+## Executive Leadership
+- **Antje Worring**: CEO ([LinkedIn](https://www.linkedin.com/in/antje-worring/) · sole CEO) — corporate leadership, operations, ecosystem partnerships, and strategic execution.
+- **Zach Kelling**: Founding CTO ([LinkedIn](https://www.linkedin.com/in/zeekay/) · [GitHub: zeekay](https://github.com/zeekay)) — foundational architecture, engineering, systems, and open-source models.
+- **Location**: `San Francisco, CA` (never include street addresses or ZIP codes).
 
 ## Overview
 
@@ -50,6 +49,7 @@ Real code lives in the dedicated per-language ecosystem organizations, with mirr
 ├── conformance/
 │   ├── fixtures/
 │   │   ├── auth.json                 # HTTP headers & token contract
+│   │   ├── zap_transport.json        # Pure-PQ native binary ZAP (/v1/zap, /v1/ws, /v1/sse) contract
 │   │   ├── models_list.json          # Catalog listing response
 │   │   ├── chat_completion_request.json
 │   │   ├── chat_completion_response.json
