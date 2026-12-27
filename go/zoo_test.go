@@ -1,0 +1,404 @@
+package hanzo
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+)
+
+type recordedReq struct {
+	Method string
+	Path   string
+	Query  map[string]string
+	Auth   string
+	Org    string
+	Body   map[string]any
+}
+
+func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []recordedReq) {
+	t.Helper()
+	var (
+		mu   sync.Mutex
+		reqs []recordedReq
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&body)
+		}
+		q := map[string]string{}
+		for k, vals := range r.URL.Query() {
+			if len(vals) > 0 {
+				q[k] = vals[0]
+			}
+		}
+		mu.Lock()
+		reqs = append(reqs, recordedReq{
+			Method: r.Method,
+			Path:   r.URL.EscapedPath(),
+			Query:  q,
+			Auth:   r.Header.Get("Authorization"),
+			Org:    r.Header.Get("X-Hanzo-Org"),
+			Body:   body,
+		})
+		mu.Unlock()
+
+		if r.URL.Path == "/v1/zoo/stream" {
+			if r.URL.Query().Get("org") == "forbidden" {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Request-Id", "req-403")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{"code": "forbidden", "detail": "private scope refused"})
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			fl, _ := w.(http.Flusher)
+			_, _ = w.Write([]byte(": keepalive\n\n"))
+			_, _ = w.Write([]byte("event: snapshot\ndata: {\"visibility\":\"public\",\"families\":[{\"id\":\"zen\"}]}\n\n"))
+			if fl != nil {
+				fl.Flush()
+			}
+			_, _ = w.Write([]byte("id: 11\nevent: generation_updated\ndata: {\"id\":\"zen7\",\"stage\":\"gating\",\"title\":\"Hanzo × Zoo\"}\n\n"))
+			_, _ = w.Write([]byte("id: 12\nevent: status_update\ndata: {\"id\":\"upd_1\",\ndata: \"title\":\"12/12 BF16 gate pass\"}\n\n"))
+			if fl != nil {
+				fl.Flush()
+			}
+			if holdSSE {
+				<-r.Context().Done()
+			}
+			return
+		}
+
+		writeJSON := func(status int, v any) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Request-Id", "req-go-zoo")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(v)
+		}
+
+		switch r.Method + " " + r.URL.EscapedPath() {
+		case "GET /v1/zoo/overview":
+			vis := "public"
+			if q["include_private"] == "true" {
+				vis = "private_included"
+			}
+			writeJSON(200, map[string]any{
+				"visibility":             vis,
+				"models":                 map[string]any{"total": 65, "by_family": map[string]int{"Zen 6": 5}},
+				"studies_total":          12,
+				"runs_total":             439,
+				"datasets_total":         62,
+				"confirmed_improvements": 9,
+				"falsifications":         3,
+				"scientific_credit":      12,
+				"chain":                  map[string]any{"status": "live", "zoo_chain_id": 200200},
+			})
+		case "GET /v1/zoo/families":
+			writeJSON(200, map[string]any{
+				"visibility": "public",
+				"data":       []map[string]any{{"id": "zen", "species": "zen", "name": "Zen"}},
+				"total":      1,
+				"summary":    map[string]any{"species_total": 10, "generations_total": 24, "zen_generations_total": 7},
+			})
+		case "GET /v1/zoo/families/zen":
+			writeJSON(200, map[string]any{
+				"visibility":        "public",
+				"family":            map[string]any{"id": "zen", "species": "zen", "name": "Zen"},
+				"experiments_count": 5,
+			})
+		case "GET /v1/zoo/families/zen/generations/zen7":
+			writeJSON(200, map[string]any{
+				"visibility": "public",
+				"family":     "zen",
+				"species":    "zen",
+				"generation": map[string]any{"id": "zen7", "stage": "gating"},
+			})
+		case "PUT /v1/zoo/families/zen/generations/zen7":
+			writeJSON(200, map[string]any{
+				"visibility": "private_included",
+				"family":     "zen",
+				"species":    "zen",
+				"generation": map[string]any{"id": "zen7", "stage": body["stage"], "owner": body["owner"]},
+			})
+		case "POST /v1/zoo/families/zen/generations/zen7/updates":
+			writeJSON(200, map[string]any{
+				"visibility": "private_included",
+				"update":     map[string]any{"id": "upd_77", "family": "zen", "generation": "zen7", "kind": body["kind"], "title": body["title"]},
+			})
+		case "GET /v1/zoo/updates":
+			writeJSON(200, map[string]any{
+				"visibility": "public",
+				"data":       []map[string]any{{"id": "upd_77", "family": "zen", "kind": "gate"}},
+				"total":      1,
+			})
+		case "GET /v1/zoo/models":
+			writeJSON(200, map[string]any{
+				"visibility": "public",
+				"data":       []map[string]any{{"id": "zen6-27b", "family": "Zen 6", "status": "public"}},
+				"total":      1,
+				"by_family":  map[string]int{"Zen 6": 1},
+			})
+		case "GET /v1/zoo/models/zenlm%2Fzen7-35b-a3b":
+			writeJSON(200, map[string]any{
+				"visibility": "public",
+				"model":      map[string]any{"id": "zenlm/zen7-35b-a3b", "family": "Zen 7"},
+			})
+		case "GET /v1/zoo/runs":
+			writeJSON(200, map[string]any{
+				"visibility":  "public",
+				"data":        []map[string]any{{"id": "run_1", "model": "zen7", "benchmark": "mmlu"}},
+				"total":       1,
+				"next_cursor": "cur_2",
+			})
+		case "GET /v1/zoo/datasets":
+			writeJSON(200, map[string]any{
+				"visibility": "public",
+				"data":       []map[string]any{{"id": "ds_1", "name": "Zen Bench", "domain": "coding"}},
+				"total":      1,
+			})
+		case "GET /v1/zoo/commons":
+			writeJSON(200, map[string]any{
+				"visibility": "public",
+				"data":       []map[string]any{{"id": "art_1", "kind": "mem", "scope": "zoo.network"}},
+				"total":      1,
+				"by_kind":    map[string]int{"mem": 1},
+			})
+		case "GET /v1/zoo/commons/art_1":
+			writeJSON(200, map[string]any{"id": "art_1", "kind": "mem", "scope": "zoo.network"})
+		case "GET /v1/zoo/memory-banks":
+			writeJSON(200, map[string]any{
+				"visibility": "public",
+				"data":       []map[string]any{{"id": "mb_1", "kind": "mem_episodic", "scope": "zoo.network"}},
+				"total":      1,
+			})
+		case "GET /v1/zoo/memory-banks/mb_1":
+			writeJSON(200, map[string]any{"id": "mb_1", "kind": "mem_episodic", "scope": "zoo.network"})
+		case "GET /v1/zoo/federated":
+			writeJSON(200, map[string]any{
+				"visibility":     "public",
+				"mode":           "spec_and_reference",
+				"total_rounds":   0,
+				"governance_url": "https://zips.zoo.ngo",
+			})
+		case "GET /v1/zoo/chain":
+			writeJSON(200, map[string]any{
+				"status":      "live",
+				"cached":      true,
+				"zoo_mainnet": map[string]any{"chain_id": 200200, "height": 500, "has_quorum": true},
+			})
+		case "GET /v1/zoo/health":
+			writeJSON(200, map[string]any{
+				"ok":        true,
+				"subsystem": "zoo",
+				"upstreams": map[string]any{
+					"research": map[string]any{"status": "ready"},
+					"models":   map[string]any{"status": "ready"},
+					"chain":    map[string]any{"status": "ready"},
+				},
+			})
+		default:
+			writeJSON(404, map[string]string{"code": "not_found", "detail": "unknown route"})
+		}
+	}))
+	return srv, func() []recordedReq {
+		mu.Lock()
+		defer mu.Unlock()
+		out := make([]recordedReq, len(reqs))
+		copy(out, reqs)
+		return out
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
+func intPtr(v int) *int    { return &v }
+
+func TestZooAll18EndpointsAndDashboardURL(t *testing.T) {
+	srv, getReqs := newMockZooServer(t, false)
+	defer srv.Close()
+
+	client := NewClient(WithBaseURL(srv.URL), WithAPIKey("sk-test"), WithOrg("hanzo"))
+	ctx := context.Background()
+
+	if len(AllSpecies) != 10 {
+		t.Fatalf("expected 10 species, got %d", len(AllSpecies))
+	}
+	if got, want := client.Zoo.DashboardURL(), srv.URL+"/v1/zoo/dashboard"; got != want {
+		t.Fatalf("DashboardURL() = %q, want %q", got, want)
+	}
+
+	ov, err := client.Zoo.Overview(ctx, &ZooScopeOpts{Org: "hanzo", IncludePrivate: boolPtr(true)})
+	if err != nil || ov.Visibility != "private_included" || ov.Models.Total != 65 {
+		t.Fatalf("Overview failed: %+v, err=%v", ov, err)
+	}
+
+	fams, err := client.Zoo.Families(ctx, &ZooFamiliesOpts{Species: SpeciesZen, Q: "ternary", Org: "hanzo"})
+	if err != nil || fams.Summary.SpeciesTotal != 10 {
+		t.Fatalf("Families failed: %+v, err=%v", fams, err)
+	}
+
+	fam, err := client.Zoo.Family(ctx, SpeciesZen, &ZooScopeOpts{IncludePrivate: boolPtr(false)})
+	if err != nil || fam.Family.ID != "zen" || fam.Experiments != 5 {
+		t.Fatalf("Family failed: %+v, err=%v", fam, err)
+	}
+
+	gen, err := client.Zoo.Generation(ctx, SpeciesZen, "zen7", nil)
+	if err != nil || gen.Generation.ID != "zen7" {
+		t.Fatalf("Generation failed: %+v, err=%v", gen, err)
+	}
+
+	updGen, err := client.Zoo.UpdateGeneration(ctx, SpeciesZen, "zen7", UpdateGenerationRequest{
+		Stage:           "public",
+		Owner:           "zen-release",
+		BF16GatesPassed: intPtr(12),
+	})
+	if err != nil || updGen.Generation.Stage != "public" {
+		t.Fatalf("UpdateGeneration failed: %+v, err=%v", updGen, err)
+	}
+
+	posted, err := client.Zoo.PostUpdate(ctx, SpeciesZen, "zen7", PostUpdateRequest{
+		Kind:  "gate",
+		Title: "12/12 pass",
+	})
+	if err != nil || posted.Update.ID != "upd_77" {
+		t.Fatalf("PostUpdate failed: %+v, err=%v", posted, err)
+	}
+
+	ups, err := client.Zoo.Updates(ctx, &ZooUpdatesOpts{Species: SpeciesZen, Generation: "zen7", Kind: "gate", Limit: 10})
+	if err != nil || ups.Total != 1 {
+		t.Fatalf("Updates failed: %+v, err=%v", ups, err)
+	}
+
+	models, err := client.Zoo.Models(ctx, &ZooModelsOpts{Family: "Zen 6", Status: "public", Q: "27b"})
+	if err != nil || models.Total != 1 || models.ByFamily["Zen 6"] != 1 {
+		t.Fatalf("Models failed: %+v, err=%v", models, err)
+	}
+
+	model, err := client.Zoo.Model(ctx, "zenlm/zen7-35b-a3b", nil)
+	if err != nil || model.Model.ID != "zenlm/zen7-35b-a3b" {
+		t.Fatalf("Model failed: %+v, err=%v", model, err)
+	}
+
+	runs, err := client.Zoo.Runs(ctx, &ZooRunsOpts{Study: "s1", System: "zen7", Benchmark: "mmlu", Limit: 25, Cursor: "cur_1"})
+	if err != nil || runs.NextCursor != "cur_2" {
+		t.Fatalf("Runs failed: %+v, err=%v", runs, err)
+	}
+
+	datasets, err := client.Zoo.Datasets(ctx, &ZooDatasetsOpts{Org: "hanzo"})
+	if err != nil || datasets.Total != 1 {
+		t.Fatalf("Datasets failed: %+v, err=%v", datasets, err)
+	}
+
+	commons, err := client.Zoo.Commons(ctx, &ZooCommonsOpts{Kind: "mem", Scope: "zoo.network", Q: "skills"})
+	if err != nil || commons.ByKind["mem"] != 1 {
+		t.Fatalf("Commons failed: %+v, err=%v", commons, err)
+	}
+	art, err := client.Zoo.CommonsArtifact(ctx, "art_1", nil)
+	if err != nil || art.ID != "art_1" {
+		t.Fatalf("CommonsArtifact failed: %+v, err=%v", art, err)
+	}
+
+	banks, err := client.Zoo.MemoryBanks(ctx, &ZooMemoryBanksOpts{Kind: "mem_episodic", Scope: "zoo.network"})
+	if err != nil || banks.Total != 1 {
+		t.Fatalf("MemoryBanks failed: %+v, err=%v", banks, err)
+	}
+	bank, err := client.Zoo.MemoryBank(ctx, "mb_1", nil)
+	if err != nil || bank.ID != "mb_1" {
+		t.Fatalf("MemoryBank failed: %+v, err=%v", bank, err)
+	}
+
+	fed, err := client.Zoo.Federated(ctx, &ZooScopeOpts{Org: "hanzo"})
+	if err != nil || fed.Mode != "spec_and_reference" {
+		t.Fatalf("Federated failed: %+v, err=%v", fed, err)
+	}
+
+	ch, err := client.Zoo.Chain(ctx)
+	if err != nil || ch.ZooMainnet == nil || ch.ZooMainnet.ChainID != 200200 {
+		t.Fatalf("Chain failed: %+v, err=%v", ch, err)
+	}
+
+	h, err := client.Zoo.Health(ctx)
+	if err != nil || !h.OK || h.Subsystem != "zoo" {
+		t.Fatalf("Health failed: %+v, err=%v", h, err)
+	}
+
+	reqs := getReqs()
+	if len(reqs) != 18 {
+		t.Fatalf("expected 18 HTTP calls, got %d", len(reqs))
+	}
+	if reqs[0].Auth != "Bearer sk-test" || reqs[0].Org != "hanzo" {
+		t.Fatalf("missing auth/org headers: %+v", reqs[0])
+	}
+}
+
+func TestZooStreamSSEAndCancellation(t *testing.T) {
+	srv, _ := newMockZooServer(t, false)
+	defer srv.Close()
+
+	client := NewClient(WithBaseURL(srv.URL), WithToken("tok-1"))
+	eventsCh, errsCh, err := client.Zoo.Stream(context.Background(), &ZooStreamOpts{
+		Org:            "hanzo",
+		IncludePrivate: boolPtr(false),
+		Species:        SpeciesZen,
+	})
+	if err != nil {
+		t.Fatalf("Stream open failed: %v", err)
+	}
+
+	var got []ZooStreamEvent
+	for ev := range eventsCh {
+		got = append(got, ev)
+	}
+	if streamErr := <-errsCh; streamErr != nil {
+		t.Fatalf("unexpected stream error: %v", streamErr)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 SSE events, got %d: %+v", len(got), got)
+	}
+	if got[0].Event != "snapshot" || got[1].ID != "11" || got[1].Event != "generation_updated" || got[2].ID != "12" || got[2].Event != "status_update" {
+		t.Fatalf("unexpected SSE frames: %+v", got)
+	}
+
+	var upd map[string]any
+	if err := json.Unmarshal(got[2].Data, &upd); err != nil || upd["title"] != "12/12 BF16 gate pass" {
+		t.Fatalf("multiline SSE data parse failed: %s, err=%v", string(got[2].Data), err)
+	}
+
+	// Non-2xx returns structured *APIError.
+	_, _, err = client.Zoo.Stream(context.Background(), &ZooStreamOpts{Org: "forbidden"})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusForbidden || apiErr.Code != "forbidden" {
+		t.Fatalf("expected 403 APIError, got %v", err)
+	}
+
+	// Context cancellation closes live stream cleanly under -race.
+	holdSrv, _ := newMockZooServer(t, true)
+	defer holdSrv.Close()
+	holdClient := NewClient(WithBaseURL(holdSrv.URL))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	evCh, errCh, err := holdClient.Zoo.Stream(ctx, nil)
+	if err != nil {
+		t.Fatalf("hold Stream open failed: %v", err)
+	}
+	select {
+	case ev := <-evCh:
+		if ev.Event != "snapshot" {
+			t.Fatalf("expected snapshot first, got %+v", ev)
+		}
+		cancel()
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for initial SSE snapshot")
+	}
+	for range evCh {
+	}
+	if streamErr := <-errCh; streamErr != nil {
+		t.Fatalf("expected nil error on ctx cancel, got %v", streamErr)
+	}
+}
