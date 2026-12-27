@@ -12,7 +12,8 @@ import (
 	"strings"
 )
 
-// ZooService provides typed access to all 18 /v1/zoo/* REST endpoints,
+// ZooService provides typed access to all 24 /v1/zoo/* REST endpoints
+// (including atomic generation leases and the Release Audit Matrix),
 // event-driven Server-Sent Events (/v1/zoo/stream), and the dashboard URL.
 type ZooService struct {
 	client *Client
@@ -100,6 +101,75 @@ func (z *ZooService) UpdateGeneration(ctx context.Context, family, gen string, b
 func (z *ZooService) PostUpdate(ctx context.Context, family, gen string, body PostUpdateRequest) (*ZooPostUpdateResponse, error) {
 	var out ZooPostUpdateResponse
 	path := "/v1/zoo/families/" + url.PathEscape(family) + "/generations/" + url.PathEscape(gen) + "/updates"
+	if err := z.client.doJSON(ctx, http.MethodPost, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Claim calls POST /v1/zoo/families/:family/generations/:gen/claim.
+func (z *ZooService) Claim(ctx context.Context, family, gen string, body ClaimLeaseRequest) (*ZooLeaseResponse, error) {
+	var out ZooLeaseResponse
+	path := "/v1/zoo/families/" + url.PathEscape(family) + "/generations/" + url.PathEscape(gen) + "/claim"
+	if err := z.client.doJSON(ctx, http.MethodPost, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Renew calls POST /v1/zoo/families/:family/generations/:gen/renew.
+func (z *ZooService) Renew(ctx context.Context, family, gen string, body RenewLeaseRequest) (*ZooLeaseResponse, error) {
+	var out ZooLeaseResponse
+	path := "/v1/zoo/families/" + url.PathEscape(family) + "/generations/" + url.PathEscape(gen) + "/renew"
+	if err := z.client.doJSON(ctx, http.MethodPost, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Release calls POST /v1/zoo/families/:family/generations/:gen/release.
+func (z *ZooService) Release(ctx context.Context, family, gen string, body ReleaseLeaseRequest) (*ZooLeaseResponse, error) {
+	var out ZooLeaseResponse
+	path := "/v1/zoo/families/" + url.PathEscape(family) + "/generations/" + url.PathEscape(gen) + "/release"
+	if err := z.client.doJSON(ctx, http.MethodPost, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReleaseIndex calls GET /v1/zoo/release-index.
+func (z *ZooService) ReleaseIndex(ctx context.Context, opts *ZooReleaseIndexOpts) (*ZooReleaseIndexResponse, error) {
+	q := url.Values{}
+	if opts != nil {
+		addScopeQuery(q, opts.Org, opts.IncludePrivate)
+		setIfNotEmpty(q, "species", opts.Species)
+		setIfNotEmpty(q, "family", opts.Family)
+		setIfNotEmpty(q, "status", opts.Status)
+		if opts.Confirmed != nil {
+			q.Set("confirmed", strconv.FormatBool(*opts.Confirmed))
+		}
+	}
+	var out ZooReleaseIndexResponse
+	if err := z.client.doJSON(ctx, http.MethodGet, "/v1/zoo/release-index", q, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RecordAudit calls POST /v1/zoo/families/:family/generations/:gen/audits.
+func (z *ZooService) RecordAudit(ctx context.Context, family, gen string, body RecordAuditRequest) (*ZooWeightAuditResponse, error) {
+	var out ZooWeightAuditResponse
+	path := "/v1/zoo/families/" + url.PathEscape(family) + "/generations/" + url.PathEscape(gen) + "/audits"
+	if err := z.client.doJSON(ctx, http.MethodPost, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ConfirmAudit calls POST /v1/zoo/families/:family/generations/:gen/confirm.
+func (z *ZooService) ConfirmAudit(ctx context.Context, family, gen string, body ConfirmAuditRequest) (*ZooWeightAuditResponse, error) {
+	var out ZooWeightAuditResponse
+	path := "/v1/zoo/families/" + url.PathEscape(family) + "/generations/" + url.PathEscape(gen) + "/confirm"
 	if err := z.client.doJSON(ctx, http.MethodPost, path, nil, body, &out); err != nil {
 		return nil, err
 	}

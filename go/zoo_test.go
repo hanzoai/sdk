@@ -66,6 +66,11 @@ func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []re
 			}
 			_, _ = w.Write([]byte("id: 11\nevent: generation_updated\ndata: {\"id\":\"zen7\",\"stage\":\"gating\",\"title\":\"Hanzo × Zoo\"}\n\n"))
 			_, _ = w.Write([]byte("id: 12\nevent: status_update\ndata: {\"id\":\"upd_1\",\ndata: \"title\":\"12/12 BF16 gate pass\"}\n\n"))
+			_, _ = w.Write([]byte("id: 13\nevent: lease_claimed\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"track\":\"\",\"mode\":\"exclusive\",\"active\":true,\"holder\":\"agent-1\",\"fencing_token\":1}\n\n"))
+			_, _ = w.Write([]byte("id: 14\nevent: lease_renewed\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"track\":\"\",\"mode\":\"exclusive\",\"active\":true,\"holder\":\"agent-1\",\"fencing_token\":1}\n\n"))
+			_, _ = w.Write([]byte("id: 15\nevent: lease_released\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"track\":\"\",\"mode\":\"exclusive\",\"active\":false,\"holder\":\"agent-1\",\"fencing_token\":1}\n\n"))
+			_, _ = w.Write([]byte("id: 16\nevent: audit_updated\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"artifact_key\":\"ptq1_0:zenlm/zen7-mini-35b-a3b-gguf\",\"status\":\"ready\",\"sha_verified\":true}\n\n"))
+			_, _ = w.Write([]byte("id: 17\nevent: audit_confirmed\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"artifact_key\":\"ptq1_0:zenlm/zen7-mini-35b-a3b-gguf\",\"status\":\"confirmed\",\"confirmed\":true}\n\n"))
 			if fl != nil {
 				fl.Flush()
 			}
@@ -130,6 +135,180 @@ func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []re
 			writeJSON(200, map[string]any{
 				"visibility": "private_included",
 				"update":     map[string]any{"id": "upd_77", "family": "zen", "generation": "zen7", "kind": body["kind"], "title": body["title"]},
+			})
+		case "POST /v1/zoo/families/zen/generations/zen7/claim":
+			if body["holder"] == "conflict-holder" {
+				writeJSON(http.StatusConflict, map[string]string{"code": "lease_conflict", "detail": "already held by agent-1"})
+				return
+			}
+			track, _ := body["track"].(string)
+			mode := LeaseModeExclusive
+			if track != "" {
+				mode = LeaseModeBranch
+			}
+			writeJSON(200, map[string]any{
+				"visibility": "private_included",
+				"lease": map[string]any{
+					"family":        "zen",
+					"species":       "zen",
+					"generation":    "zen7",
+					"track":         track,
+					"mode":          mode,
+					"active":        true,
+					"holder":        body["holder"],
+					"work":          body["work"],
+					"node":          body["node"],
+					"job_id":        body["job_id"],
+					"fencing_token": 7,
+					"ttl_seconds":   body["ttl_seconds"],
+				},
+			})
+		case "POST /v1/zoo/families/zen/generations/zen7/renew":
+			track, _ := body["track"].(string)
+			mode := LeaseModeExclusive
+			if track != "" {
+				mode = LeaseModeBranch
+			}
+			writeJSON(200, map[string]any{
+				"visibility": "private_included",
+				"lease": map[string]any{
+					"family":        "zen",
+					"species":       "zen",
+					"generation":    "zen7",
+					"track":         track,
+					"mode":          mode,
+					"active":        true,
+					"holder":        body["holder"],
+					"work":          body["work"],
+					"job_id":        body["job_id"],
+					"fencing_token": body["fencing_token"],
+					"ttl_seconds":   body["ttl_seconds"],
+				},
+			})
+		case "POST /v1/zoo/families/zen/generations/zen7/release":
+			track, _ := body["track"].(string)
+			mode := LeaseModeExclusive
+			if track != "" {
+				mode = LeaseModeBranch
+			}
+			writeJSON(200, map[string]any{
+				"visibility": "private_included",
+				"lease": map[string]any{
+					"family":        "zen",
+					"species":       "zen",
+					"generation":    "zen7",
+					"track":         track,
+					"mode":          mode,
+					"active":        false,
+					"holder":        body["holder"],
+					"fencing_token": body["fencing_token"],
+					"ttl_seconds":   0,
+				},
+			})
+		case "GET /v1/zoo/release-index":
+			vis := "public"
+			if q["include_private"] == "true" {
+				vis = "private_included"
+			}
+			writeJSON(200, map[string]any{
+				"visibility": vis,
+				"summary": map[string]any{
+					"total_artifacts":     2,
+					"confirmed_artifacts": 1,
+					"audited_artifacts":   2,
+					"ready_artifacts":     1,
+					"active_leases":       1,
+					"branch_tracks":       1,
+				},
+				"data": []map[string]any{
+					{
+						"family":          "zen",
+						"family_name":     "Zen",
+						"species":         "zen",
+						"generation":      "zen7",
+						"generation_name": "Zen 7",
+						"stage":           "gating",
+						"visibility":      "public",
+						"audit": map[string]any{
+							"family":          "zen",
+							"species":         "zen",
+							"generation":      "zen7",
+							"artifact_key":    "ptq1_0:zenlm/zen7-mini-35b-a3b-gguf",
+							"format":          "ptq1_0",
+							"hf_repo":         "zenlm/zen7-mini-35b-a3b-GGUF",
+							"weight_sha256":   "abc123",
+							"hf_sha256_match": true,
+							"sha_verified":    true,
+							"gates_passed":    12,
+							"gates_total":     12,
+							"visibility":      "public",
+							"status":          "confirmed",
+							"confirmed":       true,
+						},
+						"lease": map[string]any{
+							"family":        "zen",
+							"generation":    "zen7",
+							"mode":          LeaseModeExclusive,
+							"active":        true,
+							"holder":        "agent-1",
+							"fencing_token": 7,
+						},
+					},
+				},
+				"by_lineage": []map[string]any{{"family": "zen", "family_name": "Zen", "species": "zen", "entries": []any{}}},
+				"total":      1,
+			})
+		case "POST /v1/zoo/families/zen/generations/zen7/audits":
+			if body["format"] == "pq2_0" {
+				writeJSON(http.StatusUnprocessableEntity, map[string]string{"code": "unprocessable", "detail": "forbidden 2-bit ternary pretender format"})
+				return
+			}
+			writeJSON(200, map[string]any{
+				"visibility": "private_included",
+				"audit": map[string]any{
+					"family":          "zen",
+					"species":         "zen",
+					"generation":      "zen7",
+					"artifact_key":    "ptq1_0:zenlm/zen7-mini-35b-a3b-gguf",
+					"format":          body["format"],
+					"hf_repo":         body["hf_repo"],
+					"weight_sha256":   body["weight_sha256"],
+					"hf_sha256_match": body["hf_sha256_match"],
+					"sha_verified":    true,
+					"gates_passed":    body["gates_passed"],
+					"gates_total":     body["gates_total"],
+					"visibility":      "public",
+					"status":          "ready",
+					"confirmed":       false,
+				},
+			})
+		case "POST /v1/zoo/families/zen/generations/zen7/confirm":
+			confirmed, _ := body["confirmed"].(bool)
+			status := "ready"
+			if confirmed {
+				status = "confirmed"
+			}
+			writeJSON(200, map[string]any{
+				"visibility": "private_included",
+				"audit": map[string]any{
+					"family":           "zen",
+					"species":          "zen",
+					"generation":       "zen7",
+					"artifact_key":     body["artifact_key"],
+					"format":           "ptq1_0",
+					"hf_repo":          "zenlm/zen7-mini-35b-a3b-GGUF",
+					"weight_sha256":    body["weight_sha256"],
+					"hf_sha256_match":  true,
+					"sha_verified":     true,
+					"gates_passed":     12,
+					"gates_total":      12,
+					"visibility":       "public",
+					"status":           status,
+					"confirmed":        confirmed,
+					"confirmed_by":     "hanzo/z",
+					"confirmed_sha256": body["weight_sha256"],
+					"confirm_note":     body["note"],
+				},
 			})
 		case "GET /v1/zoo/updates":
 			writeJSON(200, map[string]any{
@@ -256,6 +435,8 @@ func TestZooAll18EndpointsAndDashboardURL(t *testing.T) {
 		Stage:           "public",
 		Owner:           "zen-release",
 		BF16GatesPassed: intPtr(12),
+		FencingToken:    7,
+		Holder:          "agent-1",
 	})
 	if err != nil || updGen.Generation.Stage != "public" {
 		t.Fatalf("UpdateGeneration failed: %+v, err=%v", updGen, err)
@@ -357,11 +538,16 @@ func TestZooStreamSSEAndCancellation(t *testing.T) {
 	if streamErr := <-errsCh; streamErr != nil {
 		t.Fatalf("unexpected stream error: %v", streamErr)
 	}
-	if len(got) != 3 {
-		t.Fatalf("expected 3 SSE events, got %d: %+v", len(got), got)
+	if len(got) != 8 {
+		t.Fatalf("expected 8 SSE events, got %d: %+v", len(got), got)
 	}
-	if got[0].Event != "snapshot" || got[1].ID != "11" || got[1].Event != "generation_updated" || got[2].ID != "12" || got[2].Event != "status_update" {
+	if got[0].Event != ZooEventSnapshot || got[1].ID != "11" || got[1].Event != ZooEventGenerationUpdated || got[2].ID != "12" || got[2].Event != ZooEventStatusUpdate {
 		t.Fatalf("unexpected SSE frames: %+v", got)
+	}
+	for i, want := range AllZooStreamEvents {
+		if got[i].Event != want {
+			t.Fatalf("SSE event[%d] = %q, want %q", i, got[i].Event, want)
+		}
 	}
 
 	var upd map[string]any
@@ -400,5 +586,111 @@ func TestZooStreamSSEAndCancellation(t *testing.T) {
 	}
 	if streamErr := <-errCh; streamErr != nil {
 		t.Fatalf("expected nil error on ctx cancel, got %v", streamErr)
+	}
+}
+
+func TestZooLeasesAndReleaseAuditMatrix(t *testing.T) {
+	srv, getReqs := newMockZooServer(t, false)
+	defer srv.Close()
+
+	client := NewClient(WithBaseURL(srv.URL), WithAPIKey("sk-test"), WithOrg("hanzo"))
+	ctx := context.Background()
+
+	claimed, err := client.Zoo.Claim(ctx, SpeciesZen, "zen7", ClaimLeaseRequest{
+		Holder:     "agent-1",
+		Work:       "ptq1-qat",
+		Node:       "dgx-1",
+		JobID:      "job-99",
+		TTLSeconds: 1800,
+		Track:      "exp/ptq1",
+		Org:        "hanzo",
+	})
+	if err != nil || !claimed.Lease.Active || claimed.Lease.Mode != LeaseModeBranch || claimed.Lease.FencingToken != 7 {
+		t.Fatalf("Claim failed: %+v, err=%v", claimed, err)
+	}
+
+	_, err = client.Zoo.Claim(ctx, SpeciesZen, "zen7", ClaimLeaseRequest{Holder: "conflict-holder"})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Code != "lease_conflict" {
+		t.Fatalf("expected 409 lease_conflict, got %v", err)
+	}
+
+	renewed, err := client.Zoo.Renew(ctx, SpeciesZen, "zen7", RenewLeaseRequest{
+		Holder:       "agent-1",
+		FencingToken: 7,
+		TTLSeconds:   3600,
+		Work:         "hanzo-gate-12/12",
+		JobID:        "job-99",
+		Track:        "exp/ptq1",
+		Org:          "hanzo",
+	})
+	if err != nil || !renewed.Lease.Active || renewed.Lease.TTLSeconds != 3600 {
+		t.Fatalf("Renew failed: %+v, err=%v", renewed, err)
+	}
+
+	released, err := client.Zoo.Release(ctx, SpeciesZen, "zen7", ReleaseLeaseRequest{
+		Holder:       "agent-1",
+		FencingToken: 7,
+		Track:        "exp/ptq1",
+		Org:          "hanzo",
+	})
+	if err != nil || released.Lease.Active {
+		t.Fatalf("Release failed: %+v, err=%v", released, err)
+	}
+
+	idx, err := client.Zoo.ReleaseIndex(ctx, &ZooReleaseIndexOpts{
+		Species:        SpeciesZen,
+		Family:         SpeciesZen,
+		Status:         "confirmed",
+		Confirmed:      boolPtr(true),
+		Org:            "hanzo",
+		IncludePrivate: boolPtr(true),
+	})
+	if err != nil || idx.Visibility != "private_included" || idx.Summary.ConfirmedArtifacts != 1 || len(idx.Data) != 1 || idx.Data[0].Lease == nil {
+		t.Fatalf("ReleaseIndex failed: %+v, err=%v", idx, err)
+	}
+
+	recorded, err := client.Zoo.RecordAudit(ctx, SpeciesZen, "zen7", RecordAuditRequest{
+		Org:           "hanzo",
+		Format:        "ptq1_0",
+		HFRepo:        "zenlm/zen7-mini-35b-a3b-GGUF",
+		WeightSHA256:  "abc123",
+		HFSHA256Match: true,
+		GatesPassed:   12,
+		GatesTotal:    12,
+		Checks: WeightAuditChecks{
+			Identity: AuditCheck{Status: "pass", MeasuredSHA256: "abc123"},
+		},
+	})
+	if err != nil || recorded.Audit.Status != "ready" || !recorded.Audit.SHAVerified {
+		t.Fatalf("RecordAudit failed: %+v, err=%v", recorded, err)
+	}
+
+	_, err = client.Zoo.RecordAudit(ctx, SpeciesZen, "zen7", RecordAuditRequest{
+		Format:       "pq2_0",
+		HFRepo:       "zenlm/zen7-mini-35b-a3b-GGUF",
+		WeightSHA256: "abc123",
+	})
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for forbidden pretender format, got %v", err)
+	}
+
+	confirmed, err := client.Zoo.ConfirmAudit(ctx, SpeciesZen, "zen7", ConfirmAuditRequest{
+		Org:          "hanzo",
+		ArtifactKey:  "ptq1_0:zenlm/zen7-mini-35b-a3b-gguf",
+		WeightSHA256: "abc123",
+		Confirmed:    true,
+		Note:         "12/12 gate verified",
+	})
+	if err != nil || !confirmed.Audit.Confirmed || confirmed.Audit.Status != "confirmed" || confirmed.Audit.ConfirmNote != "12/12 gate verified" {
+		t.Fatalf("ConfirmAudit failed: %+v, err=%v", confirmed, err)
+	}
+
+	reqs := getReqs()
+	if len(reqs) != 8 {
+		t.Fatalf("expected 8 HTTP calls, got %d", len(reqs))
+	}
+	if reqs[4].Query["confirmed"] != "true" || reqs[4].Query["include_private"] != "true" || reqs[4].Query["species"] != "zen" {
+		t.Fatalf("unexpected ReleaseIndex query: %+v", reqs[4].Query)
 	}
 }

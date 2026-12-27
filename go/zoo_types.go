@@ -129,6 +129,9 @@ type UpdateGenerationRequest struct {
 	ReceiptRefs      []string        `json:"receipt_refs,omitempty"`
 	Formats          []FormatVariant `json:"formats,omitempty"`
 	Blockers         []string        `json:"blockers,omitempty"`
+	FencingToken     int64           `json:"fencing_token,omitempty"`
+	Holder           string          `json:"holder,omitempty"`
+	Track            string          `json:"track,omitempty"`
 }
 
 type PostUpdateRequest struct {
@@ -268,10 +271,12 @@ type GenerationRecord struct {
 	Formats         []FormatVariant `json:"formats"`
 	ModelIDs        []string        `json:"model_ids"`
 	Gate            GateStatus      `json:"gate"`
-	Blockers        []string        `json:"blockers"`
-	NextMilestone   string          `json:"next_milestone,omitempty"`
-	UpdatedAt       string          `json:"updated_at,omitempty"`
-	UpdatedBy       string          `json:"updated_by,omitempty"`
+	Blockers        []string          `json:"blockers"`
+	NextMilestone   string            `json:"next_milestone,omitempty"`
+	Lease           *GenerationLease  `json:"lease,omitempty"`
+	Leases          []GenerationLease `json:"leases,omitempty"`
+	UpdatedAt       string            `json:"updated_at,omitempty"`
+	UpdatedBy       string            `json:"updated_by,omitempty"`
 }
 
 type FamilyReadiness struct {
@@ -347,6 +352,9 @@ type ZooGenerationDetailResponse struct {
 	Family        string                    `json:"family"`
 	Species       string                    `json:"species"`
 	Generation    GenerationRecord          `json:"generation"`
+	Lease         *GenerationLease          `json:"lease,omitempty"`
+	Leases        []GenerationLease         `json:"leases,omitempty"`
+	Audits        []WeightAudit             `json:"audits,omitempty"`
 	Benchmarks    map[string]BenchmarkScore `json:"benchmarks"`
 	RecentRuns    []ZooRun                  `json:"recent_runs"`
 	RecentUpdates []StatusUpdate            `json:"recent_updates"`
