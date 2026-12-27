@@ -16,7 +16,7 @@ const (
 	SpeciesAgents = "agents"
 )
 
-// AllSpecies lists all 10 canonical Global AI Zoo species in display order.
+// AllSpecies names known family keys. Families returns the current visible catalog.
 var AllSpecies = []string{
 	SpeciesZen,
 	SpeciesKai,
@@ -56,6 +56,7 @@ type ZooUpdatesOpts struct {
 }
 
 type ZooModelsOpts struct {
+	Tier           string
 	Family         string
 	Status         string
 	Q              string
@@ -64,6 +65,7 @@ type ZooModelsOpts struct {
 }
 
 type ZooRunsOpts struct {
+	ExactModel     *bool
 	Study          string
 	System         string
 	Model          string
@@ -113,25 +115,18 @@ type ZooStreamOpts struct {
 // ── Mutation Request Bodies ──────────────────────────────────────────────────
 
 type UpdateGenerationRequest struct {
-	Org              string          `json:"org,omitempty"`
-	Stage            string          `json:"stage,omitempty"`
-	Visibility       string          `json:"visibility,omitempty"`
-	Owner            string          `json:"owner,omitempty"`
-	Workstream       string          `json:"workstream,omitempty"`
-	Summary          string          `json:"summary,omitempty"`
-	DocsMarkdown     string          `json:"docs_markdown,omitempty"`
-	NextMilestone    string          `json:"next_milestone,omitempty"`
-	SHA256Verified   *bool           `json:"sha256_verified,omitempty"`
-	BF16GatesPassed  *int            `json:"bf16_gates_passed,omitempty"`
-	QuantGatesPassed *int            `json:"quant_gates_passed,omitempty"`
-	GateTotal        *int            `json:"gate_total,omitempty"`
-	GateProgram      string          `json:"gate_program,omitempty"`
-	ReceiptRefs      []string        `json:"receipt_refs,omitempty"`
-	Formats          []FormatVariant `json:"formats,omitempty"`
-	Blockers         []string        `json:"blockers,omitempty"`
-	FencingToken     int64           `json:"fencing_token,omitempty"`
-	Holder           string          `json:"holder,omitempty"`
-	Track            string          `json:"track,omitempty"`
+	Org           string   `json:"org,omitempty"`
+	Stage         string   `json:"stage,omitempty"`
+	Visibility    string   `json:"visibility,omitempty"`
+	Owner         string   `json:"owner,omitempty"`
+	Workstream    string   `json:"workstream,omitempty"`
+	Summary       string   `json:"summary,omitempty"`
+	DocsMarkdown  string   `json:"docs_markdown,omitempty"`
+	NextMilestone string   `json:"next_milestone,omitempty"`
+	Blockers      []string `json:"blockers,omitempty"`
+	FencingToken  int64    `json:"fencing_token,omitempty"`
+	Holder        string   `json:"holder,omitempty"`
+	Track         string   `json:"track,omitempty"`
 }
 
 type PostUpdateRequest struct {
@@ -210,6 +205,10 @@ type ChainOverview struct {
 }
 
 type ZooOverviewResponse struct {
+	Sources               SourceReport       `json:"sources"`
+	FamiliesEndpoint      string             `json:"families_endpoint,omitempty"`
+	SpecimensEndpoint     string             `json:"specimens_endpoint,omitempty"`
+	Governance            *GovernanceLinks   `json:"governance,omitempty"`
 	Visibility            string             `json:"visibility"`
 	Models                ModelFamilySummary `json:"models"`
 	StudiesTotal          int                `json:"studies_total"`
@@ -248,29 +247,29 @@ type GateStatus struct {
 }
 
 type GenerationRecord struct {
-	ID              string          `json:"id"`
-	Family          string          `json:"family"`
-	Species         string          `json:"species"`
-	ModelFamilyName string          `json:"model_family_name"`
-	Name            string          `json:"name"`
-	Title           string          `json:"title"`
-	Order           int             `json:"order"`
-	Stage           string          `json:"stage"`
-	Visibility      string          `json:"visibility"`
-	Architecture    string          `json:"architecture"`
-	ParamsSummary   string          `json:"params_summary"`
-	ContextLength   int             `json:"context_length,omitempty"`
-	License         string          `json:"license"`
-	Owner           string          `json:"owner"`
-	Workstream      string          `json:"workstream"`
-	Summary         string          `json:"summary"`
-	DocsMarkdown    string          `json:"docs_markdown"`
-	HFOrg           string          `json:"hf_org,omitempty"`
-	HFURL           string          `json:"hf_url,omitempty"`
-	SHA256Verified  bool            `json:"sha256_verified"`
-	Formats         []FormatVariant `json:"formats"`
-	ModelIDs        []string        `json:"model_ids"`
-	Gate            GateStatus      `json:"gate"`
+	ID              string            `json:"id"`
+	Family          string            `json:"family"`
+	Species         string            `json:"species"`
+	ModelFamilyName string            `json:"model_family_name"`
+	Name            string            `json:"name"`
+	Title           string            `json:"title"`
+	Order           int               `json:"order"`
+	Stage           string            `json:"stage"`
+	Visibility      string            `json:"visibility"`
+	Architecture    string            `json:"architecture"`
+	ParamsSummary   string            `json:"params_summary"`
+	ContextLength   int               `json:"context_length,omitempty"`
+	License         string            `json:"license"`
+	Owner           string            `json:"owner"`
+	Workstream      string            `json:"workstream"`
+	Summary         string            `json:"summary"`
+	DocsMarkdown    string            `json:"docs_markdown"`
+	HFOrg           string            `json:"hf_org,omitempty"`
+	HFURL           string            `json:"hf_url,omitempty"`
+	SHA256Verified  bool              `json:"sha256_verified"`
+	Formats         []FormatVariant   `json:"formats"`
+	ModelIDs        []string          `json:"model_ids"`
+	Gate            GateStatus        `json:"gate"`
 	Blockers        []string          `json:"blockers"`
 	NextMilestone   string            `json:"next_milestone,omitempty"`
 	Lease           *GenerationLease  `json:"lease,omitempty"`
@@ -292,18 +291,25 @@ type FamilyReadiness struct {
 }
 
 type FamilySummary struct {
-	ID           string             `json:"id"`
-	Species      string             `json:"species"`
-	Name         string             `json:"name"`
-	Tagline      string             `json:"tagline"`
-	Category     string             `json:"category"`
-	Order        int                `json:"order"`
-	Visibility   string             `json:"visibility"`
-	Description  string             `json:"description"`
-	Organization string             `json:"organization"`
-	HomepageURL  string             `json:"homepage_url,omitempty"`
-	Readiness    FamilyReadiness    `json:"readiness"`
-	Generations  []GenerationRecord `json:"generations"`
+	RootArchitecture string              `json:"root_architecture"`
+	BaseModels       []ZooBaseModelRef   `json:"base_models"`
+	SpecimenCount    int                 `json:"specimen_count"`
+	OpenWeight       bool                `json:"open_weight"`
+	DefaultLicense   string              `json:"default_license,omitempty"`
+	Governance       ZooFamilyGovernance `json:"governance"`
+	EvolutionSummary ZooEvolutionSummary `json:"evolution_summary"`
+	ID               string              `json:"id"`
+	Species          string              `json:"species"`
+	Name             string              `json:"name"`
+	Tagline          string              `json:"tagline"`
+	Category         string              `json:"category"`
+	Order            int                 `json:"order"`
+	Visibility       string              `json:"visibility"`
+	Description      string              `json:"description"`
+	Organization     string              `json:"organization"`
+	HomepageURL      string              `json:"homepage_url,omitempty"`
+	Readiness        FamilyReadiness     `json:"readiness"`
+	Generations      []GenerationRecord  `json:"generations"`
 }
 
 type GlobalSpeciesSummary struct {
@@ -317,6 +323,8 @@ type GlobalSpeciesSummary struct {
 }
 
 type StatusUpdate struct {
+	Digest     string         `json:"digest,omitempty"`
+	Model      string         `json:"model,omitempty"`
 	ID         string         `json:"id"`
 	Family     string         `json:"family"`
 	Species    string         `json:"species"`
@@ -408,6 +416,8 @@ type ModelTelemetry struct {
 }
 
 type RunRef struct {
+	Evidence   string `json:"evidence"`
+	Ended      string `json:"ended,omitempty"`
 	ID         string `json:"id"`
 	Benchmark  string `json:"benchmark"`
 	Study      string `json:"study,omitempty"`
@@ -428,6 +438,35 @@ type MemoryBankRef struct {
 }
 
 type ZooModel struct {
+	Releases          []*Release                `json:"releases,omitempty"`
+	VariantRuns       []RunRef                  `json:"variant_runs,omitempty"`
+	Activity          *Activity                 `json:"activity,omitempty"`
+	Release           *Release                  `json:"release,omitempty"`
+	Listed            bool                      `json:"listed"`
+	Evidence          EvidenceCounts            `json:"evidence"`
+	LastUpdated       string                    `json:"last_updated,omitempty"`
+	FamilySlug        string                    `json:"family_slug,omitempty"`
+	Generation        int                       `json:"generation,omitempty"`
+	Visibility        string                    `json:"visibility,omitempty"`
+	Availability      string                    `json:"availability,omitempty"`
+	Foundation        string                    `json:"foundation,omitempty"`
+	ThinkingMode      string                    `json:"thinking_mode,omitempty"`
+	LoopingMode       string                    `json:"looping_mode,omitempty"`
+	Capabilities      []string                  `json:"capabilities,omitempty"`
+	HardwareClass     string                    `json:"hardware_class,omitempty"`
+	SharedWeights     bool                      `json:"shared_weights,omitempty"`
+	SharedWeightsBase string                    `json:"shared_weights_base,omitempty"`
+	PairedRequired    bool                      `json:"paired_required,omitempty"`
+	Certified         bool                      `json:"certified"`
+	GatesSummary      *ZooGatesSummary          `json:"gates_summary,omitempty"`
+	Formats           []ZooModelFormat          `json:"formats,omitempty"`
+	HFRepos           []string                  `json:"hf_repos,omitempty"`
+	Blockers          []string                  `json:"blockers,omitempty"`
+	Owner             string                    `json:"owner,omitempty"`
+	ETA               string                    `json:"eta,omitempty"`
+	ActiveJobID       string                    `json:"active_job_id,omitempty"`
+	Notes             string                    `json:"notes,omitempty"`
+	UpdatedAt         string                    `json:"updated_at,omitempty"`
 	ID                string                    `json:"id"`
 	Name              string                    `json:"name"`
 	Family            string                    `json:"family"`
@@ -445,6 +484,7 @@ type ZooModel struct {
 }
 
 type ZooModelsResponse struct {
+	Sources    SourceReport   `json:"sources"`
 	Visibility string         `json:"visibility"`
 	Data       []ZooModel     `json:"data"`
 	Total      int            `json:"total"`
@@ -452,8 +492,12 @@ type ZooModelsResponse struct {
 }
 
 type ZooModelDetailResponse struct {
-	Visibility string   `json:"visibility"`
-	Model      ZooModel `json:"model"`
+	Sources    SourceReport        `json:"sources"`
+	GateSpecs  []ZooGateSpec       `json:"gate_specs"`
+	Provenance *ZooModelProvenance `json:"provenance,omitempty"`
+	Updates    []ZooUpdateEntry    `json:"updates,omitempty"`
+	Visibility string              `json:"visibility"`
+	Model      ZooModel            `json:"model"`
 }
 
 type DatasetSplit struct {
@@ -479,6 +523,7 @@ type ZooDataset struct {
 }
 
 type ZooDatasetsResponse struct {
+	Sources    SourceReport `json:"sources"`
 	Visibility string       `json:"visibility"`
 	Data       []ZooDataset `json:"data"`
 	Total      int          `json:"total"`
@@ -495,29 +540,35 @@ type ZooMeasure struct {
 }
 
 type ZooRun struct {
-	ID            string       `json:"id"`
-	Domain        string       `json:"domain"`
-	Model         string       `json:"model"`
-	Study         string       `json:"study,omitempty"`
-	Benchmark     string       `json:"benchmark"`
-	Split         string       `json:"split,omitempty"`
-	Scientist     string       `json:"scientist,omitempty"`
-	Outcome       string       `json:"outcome"`
-	Completion    string       `json:"completion"`
-	Visibility    string       `json:"visibility"`
-	Baseline      bool         `json:"baseline,omitempty"`
-	Measures      []ZooMeasure `json:"measures"`
-	DatasetDigest string       `json:"dataset_digest,omitempty"`
-	When          string       `json:"when,omitempty"`
-	Ended         string       `json:"ended,omitempty"`
-	Notes         string       `json:"notes,omitempty"`
+	Attribution   *ScientificAttribution `json:"attribution,omitempty"`
+	Track         string                 `json:"track,omitempty"`
+	Receipt       string                 `json:"receipt_sha256,omitempty"`
+	Checkpoint    string                 `json:"checkpoint_sha256,omitempty"`
+	Evidence      string                 `json:"evidence"`
+	ID            string                 `json:"id"`
+	Domain        string                 `json:"domain"`
+	Model         string                 `json:"model"`
+	Study         string                 `json:"study,omitempty"`
+	Benchmark     string                 `json:"benchmark"`
+	Split         string                 `json:"split,omitempty"`
+	Scientist     string                 `json:"scientist,omitempty"`
+	Outcome       string                 `json:"outcome"`
+	Completion    string                 `json:"completion"`
+	Visibility    string                 `json:"visibility"`
+	Baseline      bool                   `json:"baseline,omitempty"`
+	Measures      []ZooMeasure           `json:"measures"`
+	DatasetDigest string                 `json:"dataset_digest,omitempty"`
+	When          string                 `json:"when,omitempty"`
+	Ended         string                 `json:"ended,omitempty"`
+	Notes         string                 `json:"notes,omitempty"`
 }
 
 type ZooRunsResponse struct {
-	Visibility string   `json:"visibility"`
-	Data       []ZooRun `json:"data"`
-	Total      int      `json:"total"`
-	NextCursor string   `json:"next_cursor,omitempty"`
+	Sources    SourceReport `json:"sources"`
+	Visibility string       `json:"visibility"`
+	Data       []ZooRun     `json:"data"`
+	Total      int          `json:"total"`
+	NextCursor string       `json:"next_cursor,omitempty"`
 }
 
 type ZIPSpec struct {
@@ -549,6 +600,7 @@ type AggregationStatus struct {
 }
 
 type ZooFederatedResponse struct {
+	Sources        SourceReport      `json:"sources"`
 	Visibility     string            `json:"visibility"`
 	Mode           string            `json:"mode"`
 	Specifications []ZIPSpec         `json:"specifications"`
@@ -611,9 +663,15 @@ type PoAIAnchor struct {
 }
 
 type GovernanceLinks struct {
-	ZIPsURL    string   `json:"zips_url"`
-	NetworkURL string   `json:"network_url"`
-	KeyZIPs    []string `json:"key_zips"`
+	VoteURLs          *ZooVoteURLs           `json:"vote_urls,omitempty"`
+	ZooDAO            *ZooGovernanceContract `json:"zoo_dao,omitempty"`
+	HanzoGovernor     *ZooGovernanceContract `json:"hanzo_governor,omitempty"`
+	LuxDAO            *ZooGovernanceContract `json:"lux_dao,omitempty"`
+	FamiliesEndpoint  string                 `json:"families_endpoint,omitempty"`
+	SpecimensEndpoint string                 `json:"specimens_endpoint,omitempty"`
+	ZIPsURL           string                 `json:"zips_url"`
+	NetworkURL        string                 `json:"network_url"`
+	KeyZIPs           []string               `json:"key_zips"`
 }
 
 type ZooChainResponse struct {
@@ -658,6 +716,7 @@ type MemoryBank struct {
 }
 
 type ZooMemoryBanksResponse struct {
+	Sources    SourceReport `json:"sources"`
 	Visibility string       `json:"visibility"`
 	Data       []MemoryBank `json:"data"`
 	Total      int          `json:"total"`
@@ -684,6 +743,7 @@ type CommonsArtifact struct {
 }
 
 type ZooCommonsResponse struct {
+	Sources    SourceReport      `json:"sources"`
 	Visibility string            `json:"visibility"`
 	Data       []CommonsArtifact `json:"data"`
 	Total      int               `json:"total"`

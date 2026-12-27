@@ -118,6 +118,35 @@ Verdict replies: `ALLOW`, `DENY`, or `MODIFY` with deterministic confidence scor
 
 ---
 
+## Hanzo Zoo in Go
+
+The Go module in `go/` exposes `client.Zoo` for the research catalog and Science Ledger projections at `/v1/zoo`. The fleet and private views require Hanzo IAM authorization in the active organization.
+
+```go
+import (
+    "context"
+
+    "github.com/hanzoai/sdk/go"
+)
+
+func fleet(ctx context.Context, client *hanzo.Client) (*hanzo.ZooIndexResponse, error) {
+    yes := true
+    return client.Zoo.Fleet(ctx, &hanzo.ZooIndexOpts{IncludePrivate: &yes, History: &yes})
+}
+```
+
+Use `Runs` with `ZooRunsOpts`, or `Experiments`, `Evaluations` and `Benchmarks` with `ZooIndexOpts`. The latter accepts `View: "pareto"` and `Axis: "latency"` for a latency comparison.
+
+### Interpreting a record
+
+Read `sources`, `observed_at`, `history_truncated` and `next_cursor` before counting work. An unavailable source leaves activity unknown. A Science record marked `unverified_running` needs a fresh Compute observation. `historical_import` records describe past work.
+
+On a job, `target` is a requested placement and `claimed_worker` is the scheduler's binding. In Science attribution, `agent_model` describes the researcher and `model` identifies the subject when explicitly recorded. Treat declarations as unverified and skip conflicting attributions. An absent `autonomous` field means unknown.
+
+Use the same filters with each returned cursor. Benchmarks support `compare`, `leaderboard` and `pareto` views. Keep protocols, cohorts, scoring modes and checkpoints separate.
+
+From `go/`, run `go run ./cmd/qualify-zoo` to check anonymous reads, private denials, the event stream and service health. Use `-base` to test an independent Cloud installation.
+
 ## Conformance Specification & Test Harness
 
 This repository holds the canonical OpenAPI 3.1 specification and automated test fixtures to ensure 100% cross-language behavioral compatibility:

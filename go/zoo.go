@@ -12,9 +12,8 @@ import (
 	"strings"
 )
 
-// ZooService provides typed access to all 24 /v1/zoo/* REST endpoints
-// (including atomic generation leases and the Release Audit Matrix),
-// event-driven Server-Sent Events (/v1/zoo/stream), and the dashboard URL.
+// ZooService manages the Hanzo Zoo research workspace and its public projections.
+// Generation leases fence project updates. Release audits are independent evidence.
 type ZooService struct {
 	client *Client
 }
@@ -202,6 +201,7 @@ func (z *ZooService) Models(ctx context.Context, opts *ZooModelsOpts) (*ZooModel
 	if opts != nil {
 		addScopeQuery(q, opts.Org, opts.IncludePrivate)
 		setIfNotEmpty(q, "family", opts.Family)
+		setIfNotEmpty(q, "tier", opts.Tier)
 		setIfNotEmpty(q, "status", opts.Status)
 		setIfNotEmpty(q, "q", opts.Q)
 	}
@@ -234,6 +234,9 @@ func (z *ZooService) Runs(ctx context.Context, opts *ZooRunsOpts) (*ZooRunsRespo
 			model = opts.System
 		}
 		setIfNotEmpty(q, "model", model)
+		if opts.ExactModel != nil {
+			q.Set("exact_model", strconv.FormatBool(*opts.ExactModel))
+		}
 		setIfNotEmpty(q, "domain", opts.Domain)
 		setIfNotEmpty(q, "benchmark", opts.Benchmark)
 		setIfNotEmpty(q, "scientist", opts.Scientist)
@@ -247,6 +250,14 @@ func (z *ZooService) Runs(ctx context.Context, opts *ZooRunsOpts) (*ZooRunsRespo
 	var out ZooRunsResponse
 	if err := z.client.doJSON(ctx, http.MethodGet, "/v1/zoo/runs", q, nil, &out); err != nil {
 		return nil, err
+	}
+	if out.Visibility != zooVisibility(q) || out.Data == nil || out.Total < len(out.Data) {
+		return nil, errors.New("hanzo: incomplete Zoo run page")
+	}
+	for _, run := range out.Data {
+		if run.ID == "" || (out.Visibility == "public" && run.Attribution != nil) {
+			return nil, errors.New("hanzo: invalid Zoo run record")
+		}
 	}
 	return &out, nil
 }
@@ -362,7 +373,7 @@ func (z *ZooService) Stream(ctx context.Context, opts *ZooStreamOpts) (<-chan Zo
 	}
 	// Clone client with no overall request timeout so long-lived SSE streams stay open;
 	// cancellation is governed purely by ctx.
-	streamClient := *z.client.httpClient
+	streamClient := z.client.zooHTTP()
 	streamClient.Timeout = 0
 
 	resp, err := streamClient.Do(req)
@@ -372,6 +383,11 @@ func (z *ZooService) Stream(ctx context.Context, opts *ZooStreamOpts) (<-chan Zo
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		return nil, nil, decodeAPIError(resp)
+	}
+
+	if !strings.EqualFold(strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0]), "text/event-stream") {
+		resp.Body.Close()
+		return nil, nil, errors.New("hanzo: expected a Zoo event stream")
 	}
 
 	events := make(chan ZooStreamEvent, 16)
@@ -390,7 +406,7 @@ func (z *ZooService) Stream(ctx context.Context, opts *ZooStreamOpts) (<-chan Zo
 	return events, errs, nil
 }
 
-// DashboardURL returns the canonical browser URL for the Global AI Zoo Dashboard.
+// DashboardURL points to the dashboard on this Cloud installation.
 func (z *ZooService) DashboardURL() string {
 	return z.client.baseURL + "/v1/zoo/dashboard"
 }
@@ -405,7 +421,8 @@ func readSSE(ctx context.Context, r io.Reader, out chan<- ZooStreamEvent) error 
 	)
 
 	dispatch := func() bool {
-		if len(dataLines) == 0 && eventName == "" {
+		if len(dataLines) == 0 {
+			eventName = ""
 			return true
 		}
 		payload := strings.Join(dataLines, "\n")
@@ -463,7 +480,7 @@ func readSSE(ctx context.Context, r io.Reader, out chan<- ZooStreamEvent) error 
 		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				dispatch()
+				// An incomplete event cannot commit an update.
 				return nil
 			}
 			if ctx.Err() != nil {

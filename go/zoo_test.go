@@ -395,9 +395,8 @@ func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []re
 }
 
 func boolPtr(v bool) *bool { return &v }
-func intPtr(v int) *int    { return &v }
 
-func TestZooAll18EndpointsAndDashboardURL(t *testing.T) {
+func TestZooCatalogAndDashboardURL(t *testing.T) {
 	srv, getReqs := newMockZooServer(t, false)
 	defer srv.Close()
 
@@ -432,13 +431,12 @@ func TestZooAll18EndpointsAndDashboardURL(t *testing.T) {
 	}
 
 	updGen, err := client.Zoo.UpdateGeneration(ctx, SpeciesZen, "zen7", UpdateGenerationRequest{
-		Stage:           "public",
-		Owner:           "zen-release",
-		BF16GatesPassed: intPtr(12),
-		FencingToken:    7,
-		Holder:          "agent-1",
+		Stage:        "qualifying",
+		Owner:        "zen-release",
+		FencingToken: 7,
+		Holder:       "agent-1",
 	})
-	if err != nil || updGen.Generation.Stage != "public" {
+	if err != nil || updGen.Generation.Stage != "qualifying" {
 		t.Fatalf("UpdateGeneration failed: %+v, err=%v", updGen, err)
 	}
 
@@ -511,6 +509,9 @@ func TestZooAll18EndpointsAndDashboardURL(t *testing.T) {
 	reqs := getReqs()
 	if len(reqs) != 18 {
 		t.Fatalf("expected 18 HTTP calls, got %d", len(reqs))
+	}
+	if reqs[4].Body["fencing_token"] != float64(7) || reqs[4].Body["holder"] != "agent-1" || reqs[4].Body["bf16_gates_passed"] != nil {
+		t.Fatal("generation metadata must carry the lease and exclude gate counts")
 	}
 	if reqs[0].Auth != "Bearer sk-test" || reqs[0].Org != "hanzo" {
 		t.Fatalf("missing auth/org headers: %+v", reqs[0])

@@ -1,5 +1,5 @@
 // Package hanzo provides a typed, zero-dependency Go client for the Hanzo Cloud
-// API, including first-class access to the /v1/zoo/* Global AI Zoo surface.
+// API, including Hanzo Zoo.
 package hanzo
 
 import (
@@ -24,8 +24,7 @@ type Client struct {
 	org        string
 	httpClient *http.Client
 
-	// Zoo provides typed access to all /v1/zoo/* Global AI Zoo endpoints,
-	// durable management mutations, event-driven SSE streaming, and dashboard URL.
+	// Zoo manages catalog and research operations.
 	Zoo *ZooService
 }
 
@@ -124,6 +123,11 @@ func (e *APIError) Error() string {
 }
 
 func (c *Client) newRequest(ctx context.Context, method, path string, query url.Values, body any, accept string) (*http.Request, error) {
+	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+		if part == "" || part == "." || part == ".." {
+			return nil, fmt.Errorf("hanzo: expected a Zoo identifier")
+		}
+	}
 	u := c.baseURL + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
@@ -187,12 +191,21 @@ func decodeAPIError(resp *http.Response) error {
 	return apiErr
 }
 
+// Keep Zoo credentials, project scope and evidence on the configured origin.
+func (c *Client) zooHTTP() http.Client {
+	hc := *c.httpClient
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	hc.Jar = nil
+	return hc
+}
+
 func (c *Client) doJSON(ctx context.Context, method, path string, query url.Values, body any, out any) error {
 	req, err := c.newRequest(ctx, method, path, query, body, "application/json")
 	if err != nil {
 		return err
 	}
-	resp, err := c.httpClient.Do(req)
+	hc := c.zooHTTP()
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}
@@ -205,5 +218,13 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return nil
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	record := bytes.TrimSpace(raw)
+	if len(record) < 3 || record[0] != '{' || record[len(record)-1] != '}' || len(bytes.TrimSpace(record[1:len(record)-1])) == 0 {
+		return fmt.Errorf("hanzo: expected a Zoo JSON record")
+	}
+	return json.Unmarshal(record, out)
 }
