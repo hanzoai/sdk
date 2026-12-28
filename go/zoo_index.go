@@ -100,6 +100,7 @@ type ActivityWorker struct {
 	Heartbeat     string   `json:"heartbeat,omitempty"`
 	Version       string   `json:"version,omitempty"`
 	Busy          bool     `json:"busy"`
+	BusyKnown     bool     `json:"busy_known"`
 	Capabilities  []string `json:"capabilities"`
 	GPUs          []string `json:"gpus"`
 }
@@ -163,6 +164,7 @@ type ZooIndexResponse struct {
 	Org             string                 `json:"org,omitempty"`
 	Project         string                 `json:"project,omitempty"`
 	ScientistSource ScientistSource        `json:"scientist_source,omitempty"`
+	ScientistScope  ScientistScope         `json:"scientist_scope,omitempty"`
 	Scientists      []ScientistDeclaration `json:"scientists,omitempty"`
 	Agents          []AgentHeartbeat       `json:"agents,omitempty"`
 	Alerts          []FleetAlert           `json:"alerts,omitempty"`
@@ -195,7 +197,7 @@ func (z *ZooService) readIndex(ctx context.Context, path string, q url.Values) (
 			return nil, err
 		}
 	} else if out.Visibility != zooVisibility(q) || out.Agents != nil || out.Leases != nil || out.Alerts != nil || out.Summary != nil ||
-		out.Project != "" || out.ScientistSource != "" || out.Scientists != nil {
+		out.Project != "" || out.ScientistScope != "" || out.ScientistSource != "" || out.Scientists != nil {
 		return nil, errors.New("hanzo: unexpected Zoo index scope")
 	}
 	if out.Sources.Research == "" || out.Data == nil || out.Total < len(out.Data) {

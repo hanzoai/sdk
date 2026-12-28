@@ -35,6 +35,14 @@ type AgentReport struct {
 	DeclaredAutonomous *bool `json:"declared_autonomous,omitempty"`
 }
 
+// ScientistScope identifies whose reports a ready roster covers. A blank value is unknown.
+type ScientistScope string
+
+const (
+	ScientistProject    ScientistScope = "project"
+	ScientistOwnReports ScientistScope = "own_reports"
+)
+
 // ScientistSource records Science availability. Older servers omit it.
 type ScientistSource string
 
@@ -156,6 +164,10 @@ func (p *ZooIndexResponse) checkFleet(q url.Values) error {
 	// A legacy response may omit the new fields. Never infer an empty live roster.
 	if (p.ScientistSource == "") != (p.Scientists == nil) || p.ScientistSource != "" && p.Project == "" {
 		return errors.New("hanzo: incomplete Science projection")
+	}
+	if p.ScientistScope != "" && (p.ScientistSource != ScientistReady ||
+		p.ScientistScope != ScientistProject && p.ScientistScope != ScientistOwnReports) {
+		return errors.New("hanzo: unexpected Science roster scope")
 	}
 	switch p.ScientistSource {
 	case "", ScientistOmitted:

@@ -49,10 +49,11 @@ func TestZooScientistScope(t *testing.T) {
 	}
 	row := ScientistDeclaration{Source: "declared", AgentID: "session", Host: "controller", Project: p.Project,
 		Status: "active", LastSeen: p.GeneratedAt, ExpiresAt: now.Add(time.Minute).Format(time.RFC3339), Autonomous: &no}
+	p.ScientistScope = ScientistOwnReports
 	p.Scientists = []ScientistDeclaration{row}
 	data, err := json.Marshal(p)
 	var read ZooIndexResponse
-	if err != nil || json.Unmarshal(data, &read) != nil || read.checkFleet(request) != nil || len(read.Scientists) != 1 ||
+	if err != nil || json.Unmarshal(data, &read) != nil || read.checkFleet(request) != nil || read.ScientistScope != ScientistOwnReports || len(read.Scientists) != 1 ||
 		read.Scientists[0].Autonomous == nil || *read.Scientists[0].Autonomous || read.Summary.ActiveAgents != 0 || read.Total != 0 {
 		t.Fatal("lost independent science declaration")
 	}
@@ -61,6 +62,7 @@ func TestZooScientistScope(t *testing.T) {
 	}
 	for _, change := range []func(*ZooIndexResponse){
 		func(p *ZooIndexResponse) { p.Visibility = "public" }, func(p *ZooIndexResponse) { p.Project = "other" },
+		func(p *ZooIndexResponse) { p.ScientistScope = "org" },
 		func(p *ZooIndexResponse) { p.ScientistSource = ScientistUnavailable }, func(p *ZooIndexResponse) { p.ScientistSource = "verified" },
 	} {
 		x := read
