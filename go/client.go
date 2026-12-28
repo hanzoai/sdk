@@ -25,7 +25,7 @@ type Client struct {
 	httpClient *http.Client
 
 	// Zoo provides typed access to all /v1/zoo/* Global AI Zoo endpoints,
-	// durable management mutations, event-driven SSE streaming, and dashboard URL.
+	// durable management mutations, unified binary ZAP v2 realtime (/v1/zap + /v1/ws), and dashboard URL.
 	Zoo *ZooService
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,13 +21,29 @@ type recordedReq struct {
 	Body   map[string]any
 }
 
-func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []recordedReq) {
+type mockZooInspector struct {
+	reqs func() []recordedReq
+	subs func() []recordedZapSub
+	acks func() []uint64
+}
+
+func newMockZooServer(t *testing.T, holdWS bool) (*httptest.Server, mockZooInspector) {
 	t.Helper()
 	var (
 		mu   sync.Mutex
 		reqs []recordedReq
 	)
+	zapRec := &mockZapRecorder{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == ZooZAPEndpoint {
+			zapRec.handleHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == ZooZAPWSEndpoint {
+			zapRec.handleWS(w, r, holdWS)
+			return
+		}
+
 		var body map[string]any
 		if r.Body != nil {
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -47,38 +64,6 @@ func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []re
 			Body:   body,
 		})
 		mu.Unlock()
-
-		if r.URL.Path == "/v1/zoo/stream" {
-			if r.URL.Query().Get("org") == "forbidden" {
-				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("X-Request-Id", "req-403")
-				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(map[string]string{"code": "forbidden", "detail": "private scope refused"})
-				return
-			}
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.Header().Set("Cache-Control", "no-cache")
-			fl, _ := w.(http.Flusher)
-			_, _ = w.Write([]byte(": keepalive\n\n"))
-			_, _ = w.Write([]byte("event: snapshot\ndata: {\"visibility\":\"public\",\"families\":[{\"id\":\"zen\"}]}\n\n"))
-			if fl != nil {
-				fl.Flush()
-			}
-			_, _ = w.Write([]byte("id: 11\nevent: generation_updated\ndata: {\"id\":\"zen7\",\"stage\":\"gating\",\"title\":\"Hanzo × Zoo\"}\n\n"))
-			_, _ = w.Write([]byte("id: 12\nevent: status_update\ndata: {\"id\":\"upd_1\",\ndata: \"title\":\"12/12 BF16 gate pass\"}\n\n"))
-			_, _ = w.Write([]byte("id: 13\nevent: lease_claimed\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"track\":\"\",\"mode\":\"exclusive\",\"active\":true,\"holder\":\"agent-1\",\"fencing_token\":1}\n\n"))
-			_, _ = w.Write([]byte("id: 14\nevent: lease_renewed\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"track\":\"\",\"mode\":\"exclusive\",\"active\":true,\"holder\":\"agent-1\",\"fencing_token\":1}\n\n"))
-			_, _ = w.Write([]byte("id: 15\nevent: lease_released\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"track\":\"\",\"mode\":\"exclusive\",\"active\":false,\"holder\":\"agent-1\",\"fencing_token\":1}\n\n"))
-			_, _ = w.Write([]byte("id: 16\nevent: audit_updated\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"artifact_key\":\"ptq1_0:zenlm/zen7-mini-35b-a3b-gguf\",\"status\":\"ready\",\"sha_verified\":true}\n\n"))
-			_, _ = w.Write([]byte("id: 17\nevent: audit_confirmed\ndata: {\"family\":\"zen\",\"generation\":\"zen7\",\"artifact_key\":\"ptq1_0:zenlm/zen7-mini-35b-a3b-gguf\",\"status\":\"confirmed\",\"confirmed\":true}\n\n"))
-			if fl != nil {
-				fl.Flush()
-			}
-			if holdSSE {
-				<-r.Context().Done()
-			}
-			return
-		}
 
 		writeJSON := func(status int, v any) {
 			w.Header().Set("Content-Type", "application/json")
@@ -103,6 +88,12 @@ func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []re
 				"falsifications":         3,
 				"scientific_credit":      12,
 				"chain":                  map[string]any{"status": "live", "zoo_chain_id": 200200},
+				"realtime": map[string]any{
+					"protocol":    "zap",
+					"endpoint":    "/v1/zap",
+					"ws_endpoint": "/v1/ws",
+					"subjects":    map[string]string{"public": "t-hanzo-zoo.public", "private": "t-hanzo-zoo.private"},
+				},
 			})
 		case "GET /v1/zoo/families":
 			writeJSON(200, map[string]any{
@@ -385,12 +376,16 @@ func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []re
 			writeJSON(404, map[string]string{"code": "not_found", "detail": "unknown route"})
 		}
 	}))
-	return srv, func() []recordedReq {
-		mu.Lock()
-		defer mu.Unlock()
-		out := make([]recordedReq, len(reqs))
-		copy(out, reqs)
-		return out
+	return srv, mockZooInspector{
+		reqs: func() []recordedReq {
+			mu.Lock()
+			defer mu.Unlock()
+			out := make([]recordedReq, len(reqs))
+			copy(out, reqs)
+			return out
+		},
+		subs: zapRec.getSubs,
+		acks: zapRec.getAcks,
 	}
 }
 
@@ -398,8 +393,9 @@ func boolPtr(v bool) *bool { return &v }
 func intPtr(v int) *int    { return &v }
 
 func TestZooAll18EndpointsAndDashboardURL(t *testing.T) {
-	srv, getReqs := newMockZooServer(t, false)
+	srv, insp := newMockZooServer(t, false)
 	defer srv.Close()
+	getReqs := insp.reqs
 
 	client := NewClient(WithBaseURL(srv.URL), WithAPIKey("sk-test"), WithOrg("hanzo"))
 	ctx := context.Background()
@@ -517,14 +513,70 @@ func TestZooAll18EndpointsAndDashboardURL(t *testing.T) {
 	}
 }
 
-func TestZooStreamSSEAndCancellation(t *testing.T) {
-	srv, _ := newMockZooServer(t, false)
+func TestZooZAPReplayAndLiveWSStream(t *testing.T) {
+	srv, insp := newMockZooServer(t, false)
 	defer srv.Close()
 
 	client := NewClient(WithBaseURL(srv.URL), WithToken("tok-1"))
-	eventsCh, errsCh, err := client.Zoo.Stream(context.Background(), &ZooStreamOpts{
+	ctx := context.Background()
+
+	// 1. RealtimeConfig & Overview realtime metadata
+	cfg := client.Zoo.RealtimeConfig("acme")
+	if cfg.Protocol != ZooZAPProtocol || cfg.Endpoint != srv.URL+"/v1/zap" || cfg.WSEndpoint != strings.Replace(srv.URL, "http://", "ws://", 1)+"/v1/ws" ||
+		cfg.Subjects.Public != "t-acme-zoo.public" || cfg.Subjects.Private != "t-acme-zoo.private" {
+		t.Fatalf("unexpected RealtimeConfig: %+v", cfg)
+	}
+	ov, err := client.Zoo.Overview(ctx, nil)
+	if err != nil || ov.Realtime == nil || ov.Realtime.Protocol != "zap" || ov.Realtime.Endpoint != "/v1/zap" || ov.Realtime.WSEndpoint != "/v1/ws" {
+		t.Fatalf("unexpected Overview realtime: %+v err=%v", ov, err)
+	}
+
+	// 2. Binary POST /v1/zap SubscribeReplay (public topic, empty Cap)
+	replay, err := client.Zoo.SubscribeReplay(ctx, &ZooReplayOpts{
+		Org:     "hanzo",
+		Cursor:  10,
+		Species: SpeciesZen,
+	})
+	if err != nil {
+		t.Fatalf("SubscribeReplay failed: %v", err)
+	}
+	if replay.SubID != 1 || replay.Topic != "t-hanzo-zoo.public" || replay.LatestSeq != 18 || len(replay.Events) != 7 {
+		t.Fatalf("unexpected replay: %+v", replay)
+	}
+	if replay.Events[0].Seq != 11 || replay.Events[0].Topic != "t-hanzo-zoo.public" || replay.Events[0].Event != ZooEventGenerationUpdated {
+		t.Fatalf("unexpected first replay event: %+v", replay.Events[0])
+	}
+	subs := insp.subs()
+	if len(subs) == 0 || subs[len(subs)-1].Transport != "http" || subs[len(subs)-1].Cap != "" || subs[len(subs)-1].Cursor != 10 {
+		t.Fatalf("unexpected public http subscribe: %+v", subs)
+	}
+
+	// 3. Private SubscribeReplay attaches bearer in Cap
+	privReplay, err := client.Zoo.SubscribeReplay(ctx, &ZooReplayOpts{
+		Org:            "hanzo",
+		IncludePrivate: boolPtr(true),
+		Cursor:         16,
+	})
+	if err != nil || privReplay.Topic != "t-hanzo-zoo.private" || len(privReplay.Events) != 2 || privReplay.Events[0].Visibility != "private" {
+		t.Fatalf("private SubscribeReplay failed: %+v err=%v", privReplay, err)
+	}
+	subs = insp.subs()
+	if subs[len(subs)-1].Cap != "tok-1" {
+		t.Fatalf("expected bearer token in Cap, got %q", subs[len(subs)-1].Cap)
+	}
+
+	// 4. Forbidden SubscribeReplay returns *APIError
+	_, err = client.Zoo.SubscribeReplay(ctx, &ZooReplayOpts{Org: "forbidden"})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusForbidden || apiErr.Code != "forbidden" {
+		t.Fatalf("expected 403 APIError, got %v", err)
+	}
+
+	// 5. Live binary WebSocket /v1/ws Stream: 0x0010 Subscribe -> 0x0013 EventPush -> 0x0012 Ack
+	eventsCh, errsCh, err := client.Zoo.Stream(ctx, &ZooStreamOpts{
 		Org:            "hanzo",
 		IncludePrivate: boolPtr(false),
+		Cursor:         10,
 		Species:        SpeciesZen,
 	})
 	if err != nil {
@@ -538,49 +590,67 @@ func TestZooStreamSSEAndCancellation(t *testing.T) {
 	if streamErr := <-errsCh; streamErr != nil {
 		t.Fatalf("unexpected stream error: %v", streamErr)
 	}
-	if len(got) != 8 {
-		t.Fatalf("expected 8 SSE events, got %d: %+v", len(got), got)
+	if len(got) != 7 {
+		t.Fatalf("expected 7 WS events, got %d: %+v", len(got), got)
 	}
-	if got[0].Event != ZooEventSnapshot || got[1].ID != "11" || got[1].Event != ZooEventGenerationUpdated || got[2].ID != "12" || got[2].Event != ZooEventStatusUpdate {
-		t.Fatalf("unexpected SSE frames: %+v", got)
+	if got[0].Seq != 11 || got[0].Topic != "t-hanzo-zoo.public" || got[0].Event != ZooEventGenerationUpdated ||
+		got[1].Seq != 12 || got[1].Event != ZooEventStatusUpdate {
+		t.Fatalf("unexpected WS events: %+v", got)
 	}
-	for i, want := range AllZooStreamEvents {
-		if got[i].Event != want {
-			t.Fatalf("SSE event[%d] = %q, want %q", i, got[i].Event, want)
-		}
-	}
-
 	var upd map[string]any
-	if err := json.Unmarshal(got[2].Data, &upd); err != nil || upd["title"] != "12/12 BF16 gate pass" {
-		t.Fatalf("multiline SSE data parse failed: %s, err=%v", string(got[2].Data), err)
+	if err := json.Unmarshal(got[1].Data, &upd); err != nil || upd["title"] != "12/12 BF16 gate pass" {
+		t.Fatalf("WS event data parse failed: %s, err=%v", string(got[1].Data), err)
+	}
+	acks := insp.acks()
+	if len(acks) != 8 || acks[0] != 11 || acks[7] != 18 {
+		t.Fatalf("expected 8 WS 0x0012 acks [11..18], got %v", acks)
 	}
 
-	// Non-2xx returns structured *APIError.
-	_, _, err = client.Zoo.Stream(context.Background(), &ZooStreamOpts{Org: "forbidden"})
-	var apiErr *APIError
+	// 6. Private live WS stream passes bearer token in Cap
+	privCh, privErrCh, err := client.Zoo.Stream(ctx, &ZooStreamOpts{
+		Org:            "hanzo",
+		IncludePrivate: boolPtr(true),
+		Cursor:         16,
+	})
+	if err != nil {
+		t.Fatalf("private Stream open failed: %v", err)
+	}
+	var privGot []ZooStreamEvent
+	for ev := range privCh {
+		privGot = append(privGot, ev)
+	}
+	if streamErr := <-privErrCh; streamErr != nil {
+		t.Fatalf("private stream error: %v", streamErr)
+	}
+	if len(privGot) != 2 || privGot[0].Visibility != "private" {
+		t.Fatalf("unexpected private WS events: %+v", privGot)
+	}
+
+	// 7. Non-2xx WS SubscribeAck returns structured *APIError
+	_, _, err = client.Zoo.Stream(ctx, &ZooStreamOpts{Org: "forbidden"})
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusForbidden || apiErr.Code != "forbidden" {
-		t.Fatalf("expected 403 APIError, got %v", err)
+		t.Fatalf("expected 403 APIError on WS subscribe, got %v", err)
 	}
 
-	// Context cancellation closes live stream cleanly under -race.
+	// 8. Context cancellation closes live binary WS stream cleanly under -race
 	holdSrv, _ := newMockZooServer(t, true)
 	defer holdSrv.Close()
 	holdClient := NewClient(WithBaseURL(holdSrv.URL))
 
-	ctx, cancel := context.WithCancel(context.Background())
+	cancelCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	evCh, errCh, err := holdClient.Zoo.Stream(ctx, nil)
+	evCh, errCh, err := holdClient.Zoo.Stream(cancelCtx, nil)
 	if err != nil {
 		t.Fatalf("hold Stream open failed: %v", err)
 	}
 	select {
 	case ev := <-evCh:
-		if ev.Event != "snapshot" {
-			t.Fatalf("expected snapshot first, got %+v", ev)
+		if ev.Event != ZooEventGenerationUpdated {
+			t.Fatalf("expected generation_updated first, got %+v", ev)
 		}
 		cancel()
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for initial SSE snapshot")
+		t.Fatal("timed out waiting for initial WS event")
 	}
 	for range evCh {
 	}
@@ -590,8 +660,9 @@ func TestZooStreamSSEAndCancellation(t *testing.T) {
 }
 
 func TestZooLeasesAndReleaseAuditMatrix(t *testing.T) {
-	srv, getReqs := newMockZooServer(t, false)
+	srv, insp := newMockZooServer(t, false)
 	defer srv.Close()
+	getReqs := insp.reqs
 
 	client := NewClient(WithBaseURL(srv.URL), WithAPIKey("sk-test"), WithOrg("hanzo"))
 	ctx := context.Background()

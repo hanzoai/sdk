@@ -1,20 +1,20 @@
 package hanzo
 
-// Canonical Server-Sent Events emitted on GET /v1/zoo/stream.
+// Canonical Zoo live events delivered via ZAP v2 EventPush (0x0013) on /v1/zap and /v1/ws.
 const (
-	ZooEventSnapshot          = "snapshot"
-	ZooEventGenerationUpdated = "generation_updated"
-	ZooEventStatusUpdate      = "status_update"
-	ZooEventLeaseClaimed      = "lease_claimed"
-	ZooEventLeaseRenewed      = "lease_renewed"
-	ZooEventLeaseReleased     = "lease_released"
-	ZooEventAuditUpdated      = "audit_updated"
-	ZooEventAuditConfirmed    = "audit_confirmed"
+	ZooEventGenerationUpdated  = "generation_updated"
+	ZooEventStatusUpdate       = "status_update"
+	ZooEventLeaseClaimed       = "lease_claimed"
+	ZooEventLeaseRenewed       = "lease_renewed"
+	ZooEventLeaseReleased      = "lease_released"
+	ZooEventAuditUpdated       = "audit_updated"
+	ZooEventAuditConfirmed     = "audit_confirmed"
+	ZooEventUpdatePosted       = "update_posted"
+	ZooEventPublicationUpdated = "publication_updated"
 )
 
-// AllZooStreamEvents lists all canonical SSE event names emitted by /v1/zoo/stream.
+// AllZooStreamEvents lists all canonical Zoo live event names delivered via ZAP v2 EventPush (0x0013).
 var AllZooStreamEvents = []string{
-	ZooEventSnapshot,
 	ZooEventGenerationUpdated,
 	ZooEventStatusUpdate,
 	ZooEventLeaseClaimed,
@@ -22,6 +22,8 @@ var AllZooStreamEvents = []string{
 	ZooEventLeaseReleased,
 	ZooEventAuditUpdated,
 	ZooEventAuditConfirmed,
+	ZooEventUpdatePosted,
+	ZooEventPublicationUpdated,
 }
 
 // Canonical generation lease modes.

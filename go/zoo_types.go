@@ -106,8 +106,36 @@ type ZooMemoryBanksOpts struct {
 type ZooStreamOpts struct {
 	Org            string
 	IncludePrivate *bool
+	Cursor         uint64
 	Species        string
 	Family         string
+}
+
+type ZooReplayOpts struct {
+	Org            string
+	IncludePrivate *bool
+	Cursor         uint64
+	Species        string
+	Family         string
+}
+
+type ZooRealtimeSubjects struct {
+	Public  string `json:"public"`
+	Private string `json:"private"`
+}
+
+type ZooRealtime struct {
+	Protocol   string              `json:"protocol"`
+	Endpoint   string              `json:"endpoint"`
+	WSEndpoint string              `json:"ws_endpoint"`
+	Subjects   ZooRealtimeSubjects `json:"subjects"`
+}
+
+type ZooRealtimeConfig struct {
+	Protocol   string
+	Endpoint   string
+	WSEndpoint string
+	Subjects   ZooRealtimeSubjects
 }
 
 // ── Mutation Request Bodies ──────────────────────────────────────────────────
@@ -222,6 +250,7 @@ type ZooOverviewResponse struct {
 	Federated             FederatedOverview  `json:"federated"`
 	MemoryBanks           MemoryBankOverview `json:"memory_banks"`
 	Chain                 ChainOverview      `json:"chain"`
+	Realtime              *ZooRealtime       `json:"realtime,omitempty"`
 }
 
 // ── Species, Generations & Updates Responses ─────────────────────────────────
@@ -690,10 +719,25 @@ type ZooCommonsResponse struct {
 	ByKind     map[string]int    `json:"by_kind"`
 }
 
-// ZooStreamEvent represents one parsed SSE frame from GET /v1/zoo/stream.
+// ZooStreamEvent represents one decoded ZAP v2 0x0013 EventPush frame from /v1/zap or /v1/ws.
 type ZooStreamEvent struct {
-	ID    string
-	Event string
-	Data  json.RawMessage
-	Retry int
+	Seq        uint64          `json:"seq"`
+	Topic      string          `json:"topic"`
+	Event      string          `json:"event"`
+	Org        string          `json:"org,omitempty"`
+	Family     string          `json:"family,omitempty"`
+	Species    string          `json:"species,omitempty"`
+	Generation string          `json:"generation,omitempty"`
+	Visibility string          `json:"visibility,omitempty"`
+	Timestamp  string          `json:"timestamp,omitempty"`
+	Data       json.RawMessage `json:"data"`
+	RawData    string          `json:"-"`
+}
+
+// ZooReplayResponse is returned by SubscribeReplay over binary POST /v1/zap.
+type ZooReplayResponse struct {
+	SubID     uint32
+	LatestSeq uint64
+	Topic     string
+	Events    []ZooStreamEvent
 }

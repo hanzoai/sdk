@@ -1,9 +1,8 @@
 package hanzo
 
 import (
-	"bufio"
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -14,7 +13,7 @@ import (
 
 // ZooService provides typed access to all 24 /v1/zoo/* REST endpoints
 // (including atomic generation leases and the Release Audit Matrix),
-// event-driven Server-Sent Events (/v1/zoo/stream), and the dashboard URL.
+// unified binary ZAP v2 realtime (/v1/zap + /v1/ws), and the dashboard URL.
 type ZooService struct {
 	client *Client
 }
@@ -347,43 +346,264 @@ func (z *ZooService) Health(ctx context.Context) (*ZooHealthResponse, error) {
 	return &out, nil
 }
 
-// Stream opens an event-driven SSE stream to GET /v1/zoo/stream (zero polling).
-// Returned channels close automatically when the stream ends or ctx is cancelled.
-func (z *ZooService) Stream(ctx context.Context, opts *ZooStreamOpts) (<-chan ZooStreamEvent, <-chan error, error) {
-	q := url.Values{}
-	if opts != nil {
-		addScopeQuery(q, opts.Org, opts.IncludePrivate)
-		setIfNotEmpty(q, "species", opts.Species)
-		setIfNotEmpty(q, "family", opts.Family)
+func matchesZooFilter(ev ZooStreamEvent, species, family string) bool {
+	if s := strings.TrimSpace(species); s != "" && ev.Species != "" && !strings.EqualFold(ev.Species, s) {
+		return false
 	}
-	req, err := z.client.newRequest(ctx, http.MethodGet, "/v1/zoo/stream", q, nil, "text/event-stream")
-	if err != nil {
-		return nil, nil, err
+	if f := strings.TrimSpace(family); f != "" && ev.Family != "" && !strings.EqualFold(ev.Family, f) {
+		return false
 	}
-	// Clone client with no overall request timeout so long-lived SSE streams stay open;
-	// cancellation is governed purely by ctx.
-	streamClient := *z.client.httpClient
-	streamClient.Timeout = 0
+	return true
+}
 
-	resp, err := streamClient.Do(req)
+func (z *ZooService) resolvedOrg(org string) string {
+	if s := strings.TrimSpace(org); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(z.client.org); s != "" {
+		return s
+	}
+	return ZooZAPDefaultOrg
+}
+
+// RealtimeConfig returns canonical ZAP v2 endpoints and public/private subjects
+// for the configured API base and target organization.
+func (z *ZooService) RealtimeConfig(org string) ZooRealtimeConfig {
+	base := strings.TrimRight(z.client.baseURL, "/")
+	resolved := z.resolvedOrg(org)
+	return ZooRealtimeConfig{
+		Protocol:   ZooZAPProtocol,
+		Endpoint:   base + ZooZAPEndpoint,
+		WSEndpoint: toWSBase(base) + ZooZAPWSEndpoint,
+		Subjects:   ZooRealtimeSubjectsFor(resolved),
+	}
+}
+
+// SubscribeReplay replays missed Zoo events from Cursor over binary POST /v1/zap
+// (Content-Type: application/x-zap) using ZAP v2 opcode 0x0010 Subscribe.
+func (z *ZooService) SubscribeReplay(ctx context.Context, opts *ZooReplayOpts) (*ZooReplayResponse, error) {
+	var (
+		org            string
+		includePrivate bool
+		cursor         uint64
+		species        string
+		family         string
+	)
+	if opts != nil {
+		org = opts.Org
+		if opts.IncludePrivate != nil {
+			includePrivate = *opts.IncludePrivate
+		}
+		cursor = opts.Cursor
+		species = opts.Species
+		family = opts.Family
+	}
+
+	cfg := z.RealtimeConfig(org)
+	topic := cfg.Subjects.Public
+	var capBytes []byte
+	if includePrivate {
+		topic = cfg.Subjects.Private
+		if tok := stripBearerPrefix(z.client.apiKey); tok != "" {
+			capBytes = []byte(tok)
+		}
+	}
+
+	const (
+		subID     uint32 = 1
+		promiseID uint32 = 1
+	)
+	reqBody := BuildZAPRequest(
+		ZooZAPMethodSubscribe,
+		promiseID,
+		0,
+		capBytes,
+		EncodeZAPSubscribe(subID, cursor, topic),
+	)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", ZooZAPContentType)
+	req.Header.Set("Accept", ZooZAPContentType)
+
+	resp, err := z.client.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	reqID := resp.Header.Get("X-Request-Id")
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, decodeAPIError(resp)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	frames, err := ParseZAPFrames(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	out := &ZooReplayResponse{
+		SubID: subID,
+		Topic: topic,
+	}
+	for _, frame := range frames {
+		if frame.Status < 200 || frame.Status >= 300 {
+			return nil, apiErrorFromZAP(frame.Status, frame.Body, reqID)
+		}
+		if IsZAPEventPush(frame.Body) {
+			push, perr := DecodeZAPEventPush(frame.Body)
+			if perr != nil {
+				return nil, perr
+			}
+			ev := decodeZooStreamEvent(push)
+			if matchesZooFilter(ev, species, family) {
+				out.Events = append(out.Events, ev)
+			}
+			if push.Seq > out.LatestSeq {
+				out.LatestSeq = push.Seq
+			}
+		} else if frame.PromiseID == promiseID && len(frame.Body) >= 13 {
+			ack, aerr := DecodeZAPSubscribeAck(frame.Body)
+			if aerr != nil {
+				return nil, aerr
+			}
+			out.SubID = ack.SubID
+			out.LatestSeq = ack.LatestSeq
+		}
+	}
+	return out, nil
+}
+
+// Stream opens a live binary WebSocket ZAP v2 stream to /v1/ws (zero polling).
+// Sends 0x0010 Subscribe, delivers decoded 0x0013 EventPush frames on the events
+// channel, and sends 0x0012 Ack for each received sequence. Returned channels
+// close automatically when the stream ends or ctx is cancelled.
+func (z *ZooService) Stream(ctx context.Context, opts *ZooStreamOpts) (<-chan ZooStreamEvent, <-chan error, error) {
+	var (
+		org            string
+		includePrivate bool
+		cursor         uint64
+		species        string
+		family         string
+	)
+	if opts != nil {
+		org = opts.Org
+		if opts.IncludePrivate != nil {
+			includePrivate = *opts.IncludePrivate
+		}
+		cursor = opts.Cursor
+		species = opts.Species
+		family = opts.Family
+	}
+
+	cfg := z.RealtimeConfig(org)
+	topic := cfg.Subjects.Public
+	var capBytes []byte
+	if includePrivate {
+		topic = cfg.Subjects.Private
+		if tok := stripBearerPrefix(z.client.apiKey); tok != "" {
+			capBytes = []byte(tok)
+		}
+	}
+
+	ws, err := dialZapWS(ctx, cfg.WSEndpoint)
 	if err != nil {
 		return nil, nil, err
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		return nil, nil, decodeAPIError(resp)
+
+	const (
+		subID      uint32 = 1
+		subPromise uint32 = 1
+	)
+	subReq := BuildZAPRequest(
+		ZooZAPMethodSubscribe,
+		subPromise,
+		0,
+		capBytes,
+		EncodeZAPSubscribe(subID, cursor, topic),
+	)
+	if err := ws.writeBinary(subReq); err != nil {
+		_ = ws.close()
+		return nil, nil, err
+	}
+
+	firstRaw, err := ws.readBinary()
+	if err != nil {
+		_ = ws.close()
+		return nil, nil, err
+	}
+	ackResp, err := ParseZAPResponse(firstRaw)
+	if err != nil {
+		_ = ws.close()
+		return nil, nil, err
+	}
+	if ackResp.Status < 200 || ackResp.Status >= 300 {
+		_ = ws.close()
+		return nil, nil, apiErrorFromZAP(ackResp.Status, ackResp.Body, "")
 	}
 
 	events := make(chan ZooStreamEvent, 16)
 	errs := make(chan error, 1)
+	done := make(chan struct{})
 
 	go func() {
-		defer resp.Body.Close()
+		select {
+		case <-ctx.Done():
+			_ = ws.close()
+		case <-done:
+		}
+	}()
+
+	go func() {
+		defer close(done)
+		defer func() { _ = ws.close() }()
 		defer close(events)
 		defer close(errs)
 
-		if err := readSSE(ctx, resp.Body, events); err != nil && !errors.Is(err, context.Canceled) {
-			errs <- err
+		var nextPromise uint32 = 2
+		for {
+			raw, rerr := ws.readBinary()
+			if rerr != nil {
+				if errors.Is(rerr, io.EOF) || ctx.Err() != nil {
+					return
+				}
+				errs <- rerr
+				return
+			}
+			resp, perr := ParseZAPResponse(raw)
+			if perr != nil {
+				continue
+			}
+			if !IsZAPEventPush(resp.Body) {
+				continue
+			}
+			push, derr := DecodeZAPEventPush(resp.Body)
+			if derr != nil {
+				continue
+			}
+			ackFrame := BuildZAPRequest(
+				ZooZAPMethodAck,
+				nextPromise,
+				0,
+				nil,
+				EncodeZAPAck(push.Seq),
+			)
+			nextPromise++
+			_ = ws.writeBinary(ackFrame)
+
+			ev := decodeZooStreamEvent(push)
+			if !matchesZooFilter(ev, species, family) {
+				continue
+			}
+			select {
+			case events <- ev:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}()
 
@@ -393,83 +613,4 @@ func (z *ZooService) Stream(ctx context.Context, opts *ZooStreamOpts) (<-chan Zo
 // DashboardURL returns the canonical browser URL for the Global AI Zoo Dashboard.
 func (z *ZooService) DashboardURL() string {
 	return z.client.baseURL + "/v1/zoo/dashboard"
-}
-
-func readSSE(ctx context.Context, r io.Reader, out chan<- ZooStreamEvent) error {
-	br := bufio.NewReader(r)
-	var (
-		eventName string
-		lastID    string
-		retry     int
-		dataLines []string
-	)
-
-	dispatch := func() bool {
-		if len(dataLines) == 0 && eventName == "" {
-			return true
-		}
-		payload := strings.Join(dataLines, "\n")
-		evName := eventName
-		if evName == "" {
-			evName = "message"
-		}
-		eventName = ""
-		dataLines = dataLines[:0]
-		if payload == "[DONE]" {
-			return false
-		}
-		ev := ZooStreamEvent{
-			ID:    lastID,
-			Event: evName,
-			Data:  json.RawMessage(payload),
-			Retry: retry,
-		}
-		select {
-		case out <- ev:
-			return true
-		case <-ctx.Done():
-			return false
-		}
-	}
-
-	for {
-		line, err := br.ReadString('\n')
-		if len(line) > 0 {
-			line = strings.TrimRight(line, "\r\n")
-			if line == "" {
-				if !dispatch() {
-					return ctx.Err()
-				}
-			} else if !strings.HasPrefix(line, ":") {
-				field, val, hasColon := strings.Cut(line, ":")
-				if hasColon && strings.HasPrefix(val, " ") {
-					val = val[1:]
-				}
-				switch field {
-				case "event":
-					eventName = val
-				case "data":
-					dataLines = append(dataLines, val)
-				case "id":
-					if !strings.ContainsRune(val, '\x00') {
-						lastID = val
-					}
-				case "retry":
-					if n, parseErr := strconv.Atoi(val); parseErr == nil && n >= 0 {
-						retry = n
-					}
-				}
-			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				dispatch()
-				return nil
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return err
-		}
-	}
 }
