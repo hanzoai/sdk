@@ -137,6 +137,10 @@ func fleet(ctx context.Context, client *hanzo.Client) (*hanzo.ZooIndexResponse, 
 
 Use `Runs` with `ZooRunsOpts`, or `Experiments`, `Evaluations` and `Benchmarks` with `ZooIndexOpts`. The latter accepts `View: "pareto"` and `Axis: "latency"` for a latency comparison.
 
+### Review a release
+
+`PublicationEligibility` reads the current paired release digest through Hanzo IAM. Review the matching evidence and pass that exact digest to `Publish`. The SDK rechecks approval and compares the acknowledgement with your decision. If it differs, read the model before retrying. An empty list clears claims, false hides receipts, and omitted fields retain their values on the same release. `Retract` works even if approval has expired.
+
 ### Interpreting a record
 
 Read `sources`, `observed_at`, `history_truncated` and `next_cursor` before counting work. An unavailable source leaves activity unknown. A Science record marked `unverified_running` needs a fresh Compute observation. `historical_import` records describe past work.

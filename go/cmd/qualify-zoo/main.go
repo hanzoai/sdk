@@ -95,8 +95,9 @@ func checkIndexes(ctx context.Context, app *hanzo.ZooService, id string) error {
 	_, fleetErr := app.Fleet(ctx, &hanzo.ZooIndexOpts{IncludePrivate: &yes, History: &yes})
 	_, releaseErr := app.ReleaseIndex(ctx, &hanzo.ZooReleaseIndexOpts{IncludePrivate: &yes})
 	_, branchErr := app.Generation(ctx, "zen", "zen7", &hanzo.ZooScopeOpts{IncludePrivate: &yes, Track: "branch"})
-	for i, err := range []error{runErr, expErr, reportsErr, fleetErr, releaseErr, branchErr} {
-		path := []string{"runs", "experiments", "agent reports", "fleet", "release-index", "generation track"}[i]
+	_, approvalErr := app.PublicationEligibility(ctx, id)
+	for i, err := range []error{runErr, expErr, reportsErr, fleetErr, releaseErr, branchErr, approvalErr} {
+		path := []string{"runs", "experiments", "agent reports", "fleet", "release-index", "generation track", "publication review"}[i]
 		var response *hanzo.APIError
 		if err == nil {
 			return fmt.Errorf("%s permitted anonymous private access", path)
