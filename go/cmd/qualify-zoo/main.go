@@ -38,7 +38,7 @@ func catalog(visibility string, total int, models []hanzo.ZooModel) error {
 				return errors.New("invalid public research marker")
 			}
 		}
-		if model.ActiveJobID != "" || len(model.Blockers) > 0 || model.Notes != "" {
+		if model.ActiveJobID != "" || model.JobLink != nil || model.Publication != nil || len(model.Blockers) > 0 || model.Notes != "" {
 			return errors.New("restricted data in public response")
 		}
 	}
@@ -91,11 +91,12 @@ func checkIndexes(ctx context.Context, app *hanzo.ZooService, id string) error {
 	yes := true
 	_, runErr := app.Runs(ctx, &hanzo.ZooRunsOpts{IncludePrivate: &yes})
 	_, expErr := app.Experiments(ctx, &hanzo.ZooIndexOpts{IncludePrivate: &yes})
+	_, reportsErr := app.Fleet(ctx, nil)
 	_, fleetErr := app.Fleet(ctx, &hanzo.ZooIndexOpts{IncludePrivate: &yes, History: &yes})
 	_, releaseErr := app.ReleaseIndex(ctx, &hanzo.ZooReleaseIndexOpts{IncludePrivate: &yes})
 	_, branchErr := app.Generation(ctx, "zen", "zen7", &hanzo.ZooScopeOpts{IncludePrivate: &yes, Track: "branch"})
-	for i, err := range []error{runErr, expErr, fleetErr, releaseErr, branchErr} {
-		path := []string{"runs", "experiments", "fleet", "release-index", "generation track"}[i]
+	for i, err := range []error{runErr, expErr, reportsErr, fleetErr, releaseErr, branchErr} {
+		path := []string{"runs", "experiments", "agent reports", "fleet", "release-index", "generation track"}[i]
 		var response *hanzo.APIError
 		if err == nil {
 			return fmt.Errorf("%s permitted anonymous private access", path)

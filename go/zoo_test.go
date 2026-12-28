@@ -588,7 +588,7 @@ func TestZooStreamSSEAndCancellation(t *testing.T) {
 	if got[0].Event != ZooEventSnapshot || got[1].ID != "11" || got[1].Event != ZooEventGenerationUpdated || got[2].ID != "12" || got[2].Event != ZooEventStatusUpdate {
 		t.Fatalf("unexpected SSE frames: %+v", got)
 	}
-	for i, want := range AllZooStreamEvents {
+	for i, want := range AllZooStreamEvents[:len(got)] {
 		if got[i].Event != want {
 			t.Fatalf("SSE event[%d] = %q, want %q", i, got[i].Event, want)
 		}

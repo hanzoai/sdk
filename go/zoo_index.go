@@ -10,6 +10,9 @@ import (
 // ZooIndexOpts filters one IAM-visible page. Use History with Fleet, and View
 // or Axis with Benchmarks. Models is a comma-separated comparison set.
 type ZooIndexOpts struct {
+	TargetModel    string
+	MachineID      string
+	Phase          string
 	History        *bool
 	Status         string
 	Since          string
@@ -85,14 +88,15 @@ type QueueEntry struct {
 
 // ActivityWorker — Registered capacity. A busy worker alone does not identify the job.
 type ActivityWorker struct {
-	ID           string   `json:"id"`
-	Hostname     string   `json:"hostname,omitempty"`
-	State        string   `json:"state"`
-	Heartbeat    string   `json:"heartbeat,omitempty"`
-	Version      string   `json:"version,omitempty"`
-	Busy         bool     `json:"busy"`
-	Capabilities []string `json:"capabilities"`
-	GPUs         []string `json:"gpus"`
+	TaskClaimMode string   `json:"task_claim_mode,omitempty"`
+	ID            string   `json:"id"`
+	Hostname      string   `json:"hostname,omitempty"`
+	State         string   `json:"state"`
+	Heartbeat     string   `json:"heartbeat,omitempty"`
+	Version       string   `json:"version,omitempty"`
+	Busy          bool     `json:"busy"`
+	Capabilities  []string `json:"capabilities"`
+	GPUs          []string `json:"gpus"`
 }
 
 // ZooIndexRecord — A single observation. Missing numeric values indicate missing evidence.
@@ -149,6 +153,14 @@ type ZooIndexRecord struct {
 
 // ZooIndexResponse — Check sources and history_truncated before interpreting an empty page.
 type ZooIndexResponse struct {
+	// The fleet endpoint keeps agent declarations separate from managed evidence.
+	GeneratedAt string            `json:"generated_at,omitempty"`
+	Org         string            `json:"org,omitempty"`
+	Agents      []AgentHeartbeat  `json:"agents,omitempty"`
+	Alerts      []FleetAlert      `json:"alerts,omitempty"`
+	Summary     *FleetSummary     `json:"summary,omitempty"`
+	Leases      []GenerationLease `json:"leases,omitempty"`
+
 	ObservedAt       string           `json:"observed_at,omitempty"`
 	HistoryTruncated bool             `json:"history_truncated,omitempty"`
 	Visibility       string           `json:"visibility"`
@@ -170,7 +182,14 @@ func (z *ZooService) readIndex(ctx context.Context, path string, q url.Values) (
 	if err != nil {
 		return nil, err
 	}
-	if out.Visibility != zooVisibility(q) || out.Sources.Research == "" || out.Data == nil || out.Total < len(out.Data) {
+	if path == "/fleet" {
+		if err := out.checkFleet(q); err != nil {
+			return nil, err
+		}
+	} else if out.Visibility != zooVisibility(q) || out.Agents != nil || out.Leases != nil || out.Alerts != nil || out.Summary != nil {
+		return nil, errors.New("hanzo: unexpected Zoo index scope")
+	}
+	if out.Sources.Research == "" || out.Data == nil || out.Total < len(out.Data) {
 		return nil, errors.New("hanzo: incomplete Zoo index")
 	}
 	for _, row := range out.Data {
@@ -191,6 +210,11 @@ func (z *ZooService) index(ctx context.Context, path string, opts *ZooIndexOpts)
 		setIfNotEmpty(q, "status", opts.Status)
 		setIfNotEmpty(q, "since", opts.Since)
 		setIfNotEmpty(q, "model", opts.Model)
+		if path == "/fleet" {
+			setIfNotEmpty(q, "target_model", opts.TargetModel)
+			setIfNotEmpty(q, "machine_id", opts.MachineID)
+			setIfNotEmpty(q, "phase", opts.Phase)
+		}
 		setIfNotEmpty(q, "models", opts.Models)
 		setIfNotEmpty(q, "view", opts.View)
 		setIfNotEmpty(q, "benchmark", opts.Benchmark)
@@ -244,7 +268,7 @@ func (z *ZooService) Replications(ctx context.Context, opts *ZooIndexOpts) (*Zoo
 	return z.index(ctx, "/replications", opts)
 }
 
-// Fleet reads GET /v1/zoo/fleet.
+// Fleet returns private IAM session reports. IncludePrivate=true also requests managed execution records.
 func (z *ZooService) Fleet(ctx context.Context, opts *ZooIndexOpts) (*ZooIndexResponse, error) {
 	return z.index(ctx, "/fleet", opts)
 }

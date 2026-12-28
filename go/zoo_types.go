@@ -446,6 +446,13 @@ type MemoryBankRef struct {
 }
 
 type ZooModel struct {
+	JobLink             *JobLink          `json:"job_link,omitempty"`
+	PublishedReceipts   []string          `json:"published_receipts,omitempty"`
+	PublishedSummary    string            `json:"published_summary,omitempty"`
+	PublishedClaims     []PublishedClaim  `json:"published_claims,omitempty"`
+	PublishGateReceipts bool              `json:"publish_gate_receipts,omitempty"`
+	Publication         *PublicationState `json:"publication,omitempty"`
+
 	Releases          []*Release                `json:"releases,omitempty"`
 	VariantRuns       []RunRef                  `json:"variant_runs,omitempty"`
 	Activity          *Activity                 `json:"activity,omitempty"`

@@ -2,14 +2,21 @@ package hanzo
 
 // Canonical Server-Sent Events emitted on GET /v1/zoo/stream.
 const (
-	ZooEventSnapshot          = "snapshot"
-	ZooEventGenerationUpdated = "generation_updated"
-	ZooEventStatusUpdate      = "status_update"
-	ZooEventLeaseClaimed      = "lease_claimed"
-	ZooEventLeaseRenewed      = "lease_renewed"
-	ZooEventLeaseReleased     = "lease_released"
-	ZooEventAuditUpdated      = "audit_updated"
-	ZooEventAuditConfirmed    = "audit_confirmed"
+	ZooEventSnapshot           = "snapshot"
+	ZooEventGenerationUpdated  = "generation_updated"
+	ZooEventStatusUpdate       = "status_update"
+	ZooEventLeaseClaimed       = "lease_claimed"
+	ZooEventLeaseRenewed       = "lease_renewed"
+	ZooEventLeaseReleased      = "lease_released"
+	ZooEventAuditUpdated       = "audit_updated"
+	ZooEventAuditConfirmed     = "audit_confirmed"
+	ZooEventAgentHeartbeat     = "agent_heartbeat"
+	ZooEventAgentDeleted       = "agent_deleted"
+	ZooEventPublicationChanged = "publication_changed"
+	ZooEventRevisionSaved      = "revision_saved"
+	ZooEventUpdatePosted       = "update_posted"
+	ZooEventModelUpdated       = "model_updated"
+	ZooEventGateUpdated        = "gate_updated"
 )
 
 // AllZooStreamEvents lists all canonical SSE event names emitted by /v1/zoo/stream.
@@ -22,6 +29,13 @@ var AllZooStreamEvents = []string{
 	ZooEventLeaseReleased,
 	ZooEventAuditUpdated,
 	ZooEventAuditConfirmed,
+	ZooEventAgentHeartbeat,
+	ZooEventAgentDeleted,
+	ZooEventPublicationChanged,
+	ZooEventRevisionSaved,
+	ZooEventUpdatePosted,
+	ZooEventModelUpdated,
+	ZooEventGateUpdated,
 }
 
 // Canonical generation lease modes.

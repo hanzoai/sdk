@@ -168,6 +168,8 @@ type ZooUpdatePostIn struct {
 
 // ZooStatusUpdateIn — Omitted fields remain unchanged. Empty blockers clears the current list.
 type ZooStatusUpdateIn struct {
+	JobLink *JobLink `json:"job_link,omitempty"`
+
 	Status        string    `json:"status,omitempty"`
 	Owner         string    `json:"owner,omitempty"`
 	ETA           string    `json:"eta,omitempty"`
@@ -393,6 +395,8 @@ type EvidenceCounts struct {
 
 // SourceReport — A missing source is distinct from a successful read returning zero records.
 type SourceReport struct {
+	Claims       string `json:"claims,omitempty"`
+	Scope        string `json:"scope,omitempty"`
 	Fleet        string `json:"fleet,omitempty"`
 	Network      string `json:"network,omitempty"`
 	References   string `json:"references,omitempty"`
@@ -490,6 +494,8 @@ type Release struct {
 
 // RevisionIn — A private model revision referencing an existing checkpoint or experiment.
 type RevisionIn struct {
+	JobLink *JobLink `json:"job_link,omitempty"`
+
 	Org            string `json:"org,omitempty"`
 	Model          string `json:"model"`
 	Family         string `json:"family"`
