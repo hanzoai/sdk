@@ -396,6 +396,22 @@ func newMockZooServer(t *testing.T, holdSSE bool) (*httptest.Server, func() []re
 
 func boolPtr(v bool) *bool { return &v }
 
+func TestZooFamilyActivityPreservesUnknownAndIdle(t *testing.T) {
+	for _, value := range []string{"null", "0", "3"} {
+		raw := []byte(`{"summary":{"active_runs":` + value + `},"data":[{"readiness":{"active_runs":` + value + `}}]}`)
+		var out ZooFamiliesResponse
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range []*int{out.Summary.ActiveRuns, out.Data[0].Readiness.ActiveRuns} {
+			got, err := json.Marshal(n)
+			if err != nil || string(got) != value {
+				t.Fatalf("active_runs got %s, want %s", got, value)
+			}
+		}
+	}
+}
+
 func TestZooCatalogAndDashboardURL(t *testing.T) {
 	srv, getReqs := newMockZooServer(t, false)
 	defer srv.Close()

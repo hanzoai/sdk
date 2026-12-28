@@ -226,6 +226,8 @@ type ZooOverviewResponse struct {
 // ── Species, Generations & Updates Responses ─────────────────────────────────
 
 type FormatVariant struct {
+	ModelID     string `json:"model_id,omitempty"`
+	Revision    string `json:"revision,omitempty"`
 	Name        string `json:"name"`
 	Format      string `json:"format"`
 	Precision   string `json:"precision,omitempty"`
@@ -279,10 +281,12 @@ type GenerationRecord struct {
 }
 
 type FamilyReadiness struct {
+	PublicWeights        int            `json:"public_weights"`
+	CertifiedModels      int            `json:"certified_models"`
 	GenerationsTotal     int            `json:"generations_total"`
 	PublicGenerations    int            `json:"public_generations"`
 	CertifiedGenerations int            `json:"certified_generations"`
-	ActiveRuns           int            `json:"active_runs"`
+	ActiveRuns           *int           `json:"active_runs"` // nil when managed assignments cannot be observed.
 	Formats              []string       `json:"formats"`
 	StageCounts          map[string]int `json:"stage_counts"`
 	BF16GatesPassed      int            `json:"bf16_gates_passed"`
@@ -313,13 +317,13 @@ type FamilySummary struct {
 }
 
 type GlobalSpeciesSummary struct {
-	SpeciesTotal        int `json:"species_total"`
-	GenerationsTotal    int `json:"generations_total"`
-	PublicWeights       int `json:"public_weights"`
-	CertifiedDual12     int `json:"certified_dual_12"`
-	ActiveRuns          int `json:"active_runs"`
-	ZenGenerationsTotal int `json:"zen_generations_total"`
-	RecentUpdatesTotal  int `json:"recent_updates_total"`
+	SpeciesTotal        int  `json:"species_total"`
+	GenerationsTotal    int  `json:"generations_total"`
+	PublicWeights       int  `json:"public_weights"`
+	CertifiedDual12     int  `json:"certified_dual_12"`
+	ActiveRuns          *int `json:"active_runs"` // nil when managed assignments cannot be observed.
+	ZenGenerationsTotal int  `json:"zen_generations_total"`
+	RecentUpdatesTotal  int  `json:"recent_updates_total"`
 }
 
 type StatusUpdate struct {

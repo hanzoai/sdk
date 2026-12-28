@@ -123,6 +123,24 @@ func check(ctx context.Context, app *hanzo.ZooService) error {
 		}
 		gates[spec.ID] = true
 	}
+	families, err := app.Families(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("families: %w", err)
+	}
+	if families.Visibility != "public" || families.Total == 0 || len(families.Data) != families.Total || families.Summary.ActiveRuns != nil {
+		return errors.New("invalid public family summary")
+	}
+	weights, certified := 0, 0
+	for _, f := range families.Data {
+		if f.Readiness.ActiveRuns != nil {
+			return errors.New("public view must leave managed activity unknown")
+		}
+		weights += f.Readiness.PublicWeights
+		certified += f.Readiness.CertifiedModels
+	}
+	if weights != families.Summary.PublicWeights || certified != families.Summary.CertifiedDual12 {
+		return errors.New("inconsistent family totals")
+	}
 	generations, err := app.Generations(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("generations: %w", err)
