@@ -412,6 +412,33 @@ func TestZooFamilyActivityPreservesUnknownAndIdle(t *testing.T) {
 	}
 }
 
+func TestZooAuditReportIsNotAProof(t *testing.T) {
+	var result WeightAudit
+	if err := json.Unmarshal([]byte(`{"reported":{"gates_passed":12,"hf_sha256_match":true},"status":"pending"}`), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Reported == nil || result.Reported.GatesPassed != 12 || result.GatesPassed != 0 || result.HFSHA256Match || result.SHAVerified || result.Confirmed || result.EvidenceDigest != "" {
+		t.Fatal("the decoder promoted a declaration to verified evidence")
+	}
+	for _, v := range []any{RecordAuditRequest{}, ConfirmAuditRequest{Confirmed: false}} {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatal(err)
+		}
+		if _, report := v.(RecordAuditRequest); report {
+			if body["hf_revision"] == nil || body["confirmed"] != nil || body["sha_verified"] != nil || body["certified"] != nil {
+				t.Fatal("invalid audit input contract")
+			}
+		} else if body["confirmed"] != false || body["evidence_digest"] == nil {
+			t.Fatal("revocation must carry an explicit decision and evidence digest")
+		}
+	}
+}
+
 func TestZooCatalogAndDashboardURL(t *testing.T) {
 	srv, getReqs := newMockZooServer(t, false)
 	defer srv.Close()

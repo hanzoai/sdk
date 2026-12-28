@@ -109,7 +109,18 @@ type WeightAuditChecks struct {
 	ChecksumProvenance AuditCheck `json:"checksum_provenance"`
 }
 
+// AuditDeclaration contains reporter claims. Only WeightAudit's derived
+// fields represent current Science evidence.
+type AuditDeclaration struct {
+	HFSHA256Match bool   `json:"hf_sha256_match"`
+	GateProgram   string `json:"gate_program,omitempty"`
+	GatesPassed   int    `json:"gates_passed"`
+	GatesTotal    int    `json:"gates_total"`
+}
+
 type WeightAudit struct {
+	Reported        *AuditDeclaration `json:"reported,omitempty"`
+	EvidenceDigest  string            `json:"evidence_digest,omitempty"`
 	Family          string            `json:"family"`
 	Species         string            `json:"species"`
 	Generation      string            `json:"generation"`
@@ -145,7 +156,7 @@ type RecordAuditRequest struct {
 	ArtifactKey   string            `json:"artifact_key,omitempty"`
 	Format        string            `json:"format"`
 	HFRepo        string            `json:"hf_repo"`
-	HFRevision    string            `json:"hf_revision,omitempty"`
+	HFRevision    string            `json:"hf_revision"`
 	WeightSHA256  string            `json:"weight_sha256"`
 	HFSHA256Match bool              `json:"hf_sha256_match"`
 	DecodeTokS    *float64          `json:"decode_tok_s,omitempty"`
@@ -160,11 +171,13 @@ type RecordAuditRequest struct {
 }
 
 type ConfirmAuditRequest struct {
-	Org          string `json:"org,omitempty"`
-	ArtifactKey  string `json:"artifact_key"`
-	WeightSHA256 string `json:"weight_sha256"`
-	Confirmed    bool   `json:"confirmed"`
-	Note         string `json:"note,omitempty"`
+	// Use the digest from the current ready or confirmed report, including for revocation.
+	EvidenceDigest string `json:"evidence_digest"`
+	Org            string `json:"org,omitempty"`
+	ArtifactKey    string `json:"artifact_key"`
+	WeightSHA256   string `json:"weight_sha256"`
+	Confirmed      bool   `json:"confirmed"`
+	Note           string `json:"note,omitempty"`
 }
 
 type ZooWeightAuditResponse struct {

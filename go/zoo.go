@@ -80,7 +80,11 @@ func (z *ZooService) Family(ctx context.Context, family string, opts *ZooScopeOp
 func (z *ZooService) Generation(ctx context.Context, family, gen string, opts *ZooScopeOpts) (*ZooGenerationDetailResponse, error) {
 	var out ZooGenerationDetailResponse
 	path := "/v1/zoo/families/" + url.PathEscape(family) + "/generations/" + url.PathEscape(gen)
-	if err := z.client.doJSON(ctx, http.MethodGet, path, scopeValues(opts), nil, &out); err != nil {
+	q := scopeValues(opts)
+	if opts != nil {
+		setIfNotEmpty(q, "track", opts.Track)
+	}
+	if err := z.client.doJSON(ctx, http.MethodGet, path, q, nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -366,6 +370,7 @@ func (z *ZooService) Stream(ctx context.Context, opts *ZooStreamOpts) (<-chan Zo
 		addScopeQuery(q, opts.Org, opts.IncludePrivate)
 		setIfNotEmpty(q, "species", opts.Species)
 		setIfNotEmpty(q, "family", opts.Family)
+		setIfNotEmpty(q, "mode", opts.Mode)
 	}
 	req, err := z.client.newRequest(ctx, http.MethodGet, "/v1/zoo/stream", q, nil, "text/event-stream")
 	if err != nil {

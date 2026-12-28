@@ -33,6 +33,8 @@ var AllSpecies = []string{
 // ── Query Option Types ───────────────────────────────────────────────────────
 
 type ZooScopeOpts struct {
+	// Track selects a branch for private generation reads only.
+	Track          string
 	Org            string
 	IncludePrivate *bool
 }
@@ -106,6 +108,8 @@ type ZooMemoryBanksOpts struct {
 }
 
 type ZooStreamOpts struct {
+	// Mode "changes" requests an initial timestamp and invalidations only.
+	Mode           string
 	Org            string
 	IncludePrivate *bool
 	Species        string

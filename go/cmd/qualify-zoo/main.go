@@ -92,8 +92,10 @@ func checkIndexes(ctx context.Context, app *hanzo.ZooService, id string) error {
 	_, runErr := app.Runs(ctx, &hanzo.ZooRunsOpts{IncludePrivate: &yes})
 	_, expErr := app.Experiments(ctx, &hanzo.ZooIndexOpts{IncludePrivate: &yes})
 	_, fleetErr := app.Fleet(ctx, &hanzo.ZooIndexOpts{IncludePrivate: &yes, History: &yes})
-	for i, err := range []error{runErr, expErr, fleetErr} {
-		path := []string{"runs", "experiments", "fleet"}[i]
+	_, releaseErr := app.ReleaseIndex(ctx, &hanzo.ZooReleaseIndexOpts{IncludePrivate: &yes})
+	_, branchErr := app.Generation(ctx, "zen", "zen7", &hanzo.ZooScopeOpts{IncludePrivate: &yes, Track: "branch"})
+	for i, err := range []error{runErr, expErr, fleetErr, releaseErr, branchErr} {
+		path := []string{"runs", "experiments", "fleet", "release-index", "generation track"}[i]
 		var response *hanzo.APIError
 		if err == nil {
 			return fmt.Errorf("%s permitted anonymous private access", path)
@@ -140,6 +142,26 @@ func check(ctx context.Context, app *hanzo.ZooService) error {
 	}
 	if weights != families.Summary.PublicWeights || certified != families.Summary.CertifiedDual12 {
 		return errors.New("inconsistent family totals")
+	}
+	releases, err := app.ReleaseIndex(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("release index: %w", err)
+	}
+	if releases.Visibility != "public" || len(releases.Data) != releases.Total || releases.Summary.TotalArtifacts != releases.Total || releases.Summary.ActiveLeases != 0 || releases.Summary.BranchTracks != 0 || releases.Summary.AuditedArtifacts != 0 {
+		return errors.New("invalid public release summary")
+	}
+	releaseRows := append([]hanzo.ReleaseIndexEntry(nil), releases.Data...)
+	for _, group := range releases.ByLineage {
+		releaseRows = append(releaseRows, group.Entries...)
+	}
+	if len(releaseRows) != 2*releases.Total {
+		return errors.New("inconsistent release grouping")
+	}
+	for _, row := range releaseRows {
+		a := row.Audit
+		if row.Visibility != "public" || row.Generation == "zen8" || row.Lease != nil || len(row.Leases) != 0 || a.Visibility != "public" || a.Reported != nil || a.Confirmed || a.EvidenceDigest != "" || a.UpdatedBy != "" || a.ConfirmedBy != "" || a.HFRevision == "" {
+			return errors.New("invalid public release record")
+		}
 	}
 	generations, err := app.Generations(ctx, nil)
 	if err != nil {
