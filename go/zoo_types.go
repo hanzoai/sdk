@@ -407,21 +407,29 @@ type ModelRadar struct {
 }
 
 type BenchmarkScore struct {
-	Score      float64  `json:"score"`
-	Unit       string   `json:"unit"`
-	Metric     string   `json:"metric"`
-	DeltaPP    *float64 `json:"delta_pp"`
-	RunID      string   `json:"run_id"`
-	Completion string   `json:"completion"`
-	Verified   bool     `json:"verified"`
-	MeasuredAt string   `json:"measured_at,omitempty"`
+	Track       string   `json:"track"`
+	Cohort      string   `json:"cohort,omitempty"`
+	Checkpoint  string   `json:"checkpoint_sha256,omitempty"`
+	Receipt     string   `json:"receipt_sha256,omitempty"`
+	BaselineRun string   `json:"baseline_run,omitempty"`
+	Score       float64  `json:"score"`
+	Unit        string   `json:"unit"`
+	Metric      string   `json:"metric"`
+	DeltaPP     *float64 `json:"delta_pp"`
+	RunID       string   `json:"run_id"`
+	Completion  string   `json:"completion"`
+	Verified    bool     `json:"verified"`
+	MeasuredAt  string   `json:"measured_at,omitempty"`
 }
 
 type ModelTelemetry struct {
-	TokPerSec *float64 `json:"tok_per_sec,omitempty"`
-	TTFTMS    *float64 `json:"ttft_ms,omitempty"`
-	RSSGB     *float64 `json:"rss_gb,omitempty"`
-	KVCacheGB *float64 `json:"kv_cache_gb,omitempty"`
+	RunID      string   `json:"run_id,omitempty"`
+	MeasuredAt string   `json:"measured_at,omitempty"`
+	Track      string   `json:"track,omitempty"`
+	TokPerSec  *float64 `json:"tok_per_sec,omitempty"`
+	TTFTMS     *float64 `json:"ttft_ms,omitempty"`
+	RSSGB      *float64 `json:"rss_gb,omitempty"`
+	KVCacheGB  *float64 `json:"kv_cache_gb,omitempty"`
 }
 
 type RunRef struct {
