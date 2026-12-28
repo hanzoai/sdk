@@ -32,6 +32,8 @@ type ZooIndexOpts struct {
 
 // ScientificAttribution — Science declarations about authorship. A declared worker carries no scheduler authority.
 type ScientificAttribution struct {
+	// CandidateID identifies the evaluated candidate on a private Science run. It conveys no lineage or approval.
+	CandidateID        string `json:"candidate_id,omitempty"`
 	Source             string `json:"source"`
 	Provenance         string `json:"provenance"`
 	Schema             string `json:"schema,omitempty"`
@@ -197,6 +199,9 @@ func (z *ZooService) readIndex(ctx context.Context, path string, q url.Values) (
 	for _, row := range out.Data {
 		if row.ID == "" || row.Source == "" || row.Kind == "" {
 			return nil, errors.New("hanzo: missing Zoo evidence identity")
+		}
+		if !row.validCandidate(path, out.Visibility) {
+			return nil, errZooCandidate
 		}
 		if out.Visibility == "public" && (row.Attribution != nil || row.Job != nil || row.Worker != nil) {
 			return nil, errors.New("hanzo: unexpected private Zoo data")

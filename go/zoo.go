@@ -71,7 +71,11 @@ func (z *ZooService) Families(ctx context.Context, opts *ZooFamiliesOpts) (*ZooF
 func (z *ZooService) Family(ctx context.Context, family string, opts *ZooScopeOpts) (*ZooFamilyDetailResponse, error) {
 	var out ZooFamilyDetailResponse
 	path := "/v1/zoo/families/" + url.PathEscape(family)
-	if err := z.client.doJSON(ctx, http.MethodGet, path, scopeValues(opts), nil, &out); err != nil {
+	q := scopeValues(opts)
+	if err := z.client.doJSON(ctx, http.MethodGet, path, q, nil, &out); err != nil {
+		return nil, err
+	}
+	if err := checkZooRuns(out.RecentRuns, out.Visibility, zooVisibility(q)); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -88,6 +92,9 @@ func (z *ZooService) Generation(ctx context.Context, family, gen string, opts *Z
 	if err := z.client.doJSON(ctx, http.MethodGet, path, q, nil, &out); err != nil {
 		return nil, err
 	}
+	if err := checkZooRuns(out.RecentRuns, out.Visibility, zooVisibility(q)); err != nil {
+		return nil, err
+	}
 	return &out, nil
 }
 
@@ -96,6 +103,9 @@ func (z *ZooService) UpdateGeneration(ctx context.Context, family, gen string, b
 	var out ZooGenerationDetailResponse
 	path := "/v1/zoo/families/" + url.PathEscape(family) + "/generations/" + url.PathEscape(gen)
 	if err := z.client.doJSON(ctx, http.MethodPut, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	if err := checkZooRuns(out.RecentRuns, out.Visibility, "private_included"); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -256,13 +266,11 @@ func (z *ZooService) Runs(ctx context.Context, opts *ZooRunsOpts) (*ZooRunsRespo
 	if err := z.client.doJSON(ctx, http.MethodGet, "/v1/zoo/runs", q, nil, &out); err != nil {
 		return nil, err
 	}
-	if out.Visibility != zooVisibility(q) || out.Data == nil || out.Total < len(out.Data) {
+	if out.Data == nil || out.Total < len(out.Data) {
 		return nil, errors.New("hanzo: incomplete Zoo run page")
 	}
-	for _, run := range out.Data {
-		if run.ID == "" || (out.Visibility == "public" && run.Attribution != nil) {
-			return nil, errors.New("hanzo: invalid Zoo run record")
-		}
+	if err := checkZooRuns(out.Data, out.Visibility, zooVisibility(q)); err != nil {
+		return nil, err
 	}
 	return &out, nil
 }
