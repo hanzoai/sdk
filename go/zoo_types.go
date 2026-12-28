@@ -116,6 +116,21 @@ type ZooStreamOpts struct {
 	Family         string
 }
 
+type ZooReplayOpts struct {
+	Org            string
+	IncludePrivate *bool
+	Cursor         uint64
+	Species        string
+	Family         string
+}
+
+type ZooRealtimeConfig struct {
+	Protocol   string
+	Endpoint   string
+	WSEndpoint string
+	Subjects   ZooRealtimeSubjects
+}
+
 // ── Mutation Request Bodies ──────────────────────────────────────────────────
 
 type UpdateGenerationRequest struct {
@@ -780,4 +795,27 @@ type ZooStreamEvent struct {
 	Event string
 	Data  json.RawMessage
 	Retry int
+}
+
+// ZooZAPEvent represents one decoded ZAP v2 0x0013 EventPush frame from /v1/zap or /v1/ws.
+type ZooZAPEvent struct {
+	Seq        uint64          `json:"seq"`
+	Topic      string          `json:"topic"`
+	Event      string          `json:"event"`
+	Org        string          `json:"org,omitempty"`
+	Family     string          `json:"family,omitempty"`
+	Species    string          `json:"species,omitempty"`
+	Generation string          `json:"generation,omitempty"`
+	Visibility string          `json:"visibility,omitempty"`
+	Timestamp  string          `json:"timestamp,omitempty"`
+	Data       json.RawMessage `json:"data"`
+	RawData    string          `json:"-"`
+}
+
+// ZooReplayResponse is returned by SubscribeReplay over binary POST /v1/zap.
+type ZooReplayResponse struct {
+	SubID     uint32
+	LatestSeq uint64
+	Topic     string
+	Events    []ZooZAPEvent
 }

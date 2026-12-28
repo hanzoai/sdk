@@ -19,6 +19,9 @@ const (
 	ZooEventGateUpdated        = "gate_updated"
 )
 
+// ZooEventPublicationUpdated is the older native spelling. The service emits ZooEventPublicationChanged.
+const ZooEventPublicationUpdated = "publication_updated"
+
 // AllZooStreamEvents lists all canonical SSE event names emitted by /v1/zoo/stream.
 var AllZooStreamEvents = []string{
 	ZooEventSnapshot,

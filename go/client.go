@@ -24,7 +24,7 @@ type Client struct {
 	org        string
 	httpClient *http.Client
 
-	// Zoo manages catalog and research operations.
+	// Zoo manages catalog and research operations with application SSE and native ZAP.
 	Zoo *ZooService
 }
 

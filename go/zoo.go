@@ -2,6 +2,7 @@ package hanzo
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -494,4 +495,308 @@ func readSSE(ctx context.Context, r io.Reader, out chan<- ZooStreamEvent) error 
 			return err
 		}
 	}
+}
+
+// Cloud accepts an org-qualified subject and dispatches its canonical topic on
+// the org-scoped subscription. Never accept another org or visibility.
+func matchesZooTopic(got, want string) bool {
+	return got == want || (got == "zoo.public" || got == "zoo.private") && strings.HasSuffix(want, "-"+got)
+}
+
+func matchesZooFilter(ev ZooZAPEvent, species, family string) bool {
+	if s := strings.TrimSpace(species); s != "" && ev.Species != "" && !strings.EqualFold(ev.Species, s) {
+		return false
+	}
+	if f := strings.TrimSpace(family); f != "" && ev.Family != "" && !strings.EqualFold(ev.Family, f) {
+		return false
+	}
+	return true
+}
+
+func (z *ZooService) resolvedOrg(org string) string {
+	if s := strings.TrimSpace(org); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(z.client.org); s != "" {
+		return s
+	}
+	return ZooZAPDefaultOrg
+}
+
+// RealtimeConfig returns canonical ZAP v2 endpoints and public/private subjects
+// for the configured API base and target organization.
+func (z *ZooService) RealtimeConfig(org string) ZooRealtimeConfig {
+	base := strings.TrimRight(z.client.baseURL, "/")
+	resolved := z.resolvedOrg(org)
+	return ZooRealtimeConfig{
+		Protocol:   ZooZAPProtocol,
+		Endpoint:   base + ZooZAPEndpoint,
+		WSEndpoint: toWSBase(base) + ZooZAPWSEndpoint,
+		Subjects:   ZooRealtimeSubjectsFor(resolved),
+	}
+}
+
+// SubscribeReplay replays missed Zoo events from Cursor over binary POST /v1/zap
+// (Content-Type: application/x-zap) using ZAP v2 opcode 0x0010 Subscribe.
+func (z *ZooService) SubscribeReplay(ctx context.Context, opts *ZooReplayOpts) (*ZooReplayResponse, error) {
+	var (
+		org            string
+		includePrivate bool
+		cursor         uint64
+		species        string
+		family         string
+	)
+	if opts != nil {
+		org = opts.Org
+		if opts.IncludePrivate != nil {
+			includePrivate = *opts.IncludePrivate
+		}
+		cursor = opts.Cursor
+		species = opts.Species
+		family = opts.Family
+	}
+
+	cfg := z.RealtimeConfig(org)
+	topic := cfg.Subjects.Public
+	var capBytes []byte
+	if includePrivate {
+		topic = cfg.Subjects.Private
+		if tok := stripBearerPrefix(z.client.apiKey); tok != "" {
+			capBytes = []byte(tok)
+		} else {
+			return nil, errors.New("zoo: private stream requires IAM authorization")
+		}
+	}
+
+	const (
+		subID     uint32 = 1
+		promiseID uint32 = 1
+	)
+	reqBody := BuildZAPRequest(
+		ZooZAPMethodSubscribe,
+		promiseID,
+		0,
+		capBytes,
+		EncodeZAPSubscribe(subID, cursor, topic),
+	)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", ZooZAPContentType)
+	req.Header.Set("Accept", ZooZAPContentType)
+
+	hc := z.client.zooHTTP()
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	reqID := resp.Header.Get("X-Request-Id")
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, decodeAPIError(resp)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	frames, err := ParseZAPFrames(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	out := &ZooReplayResponse{
+		Topic: topic,
+	}
+	for _, frame := range frames {
+		if frame.Status < 200 || frame.Status >= 300 {
+			return nil, apiErrorFromZAP(frame.Status, frame.Body, reqID)
+		}
+		if IsZAPEventPush(frame.Body) {
+			push, perr := DecodeZAPEventPush(frame.Body)
+			if perr != nil {
+				return nil, perr
+			}
+			if !matchesZooTopic(push.Topic, topic) || push.SubID != subID {
+				return nil, errors.New("zoo: unexpected ZAP subscription")
+			}
+			ev := decodeZooStreamEvent(push)
+			if matchesZooFilter(ev, species, family) {
+				out.Events = append(out.Events, ev)
+			}
+			if push.Seq > out.LatestSeq {
+				out.LatestSeq = push.Seq
+			}
+		} else if frame.PromiseID == promiseID && len(frame.Body) >= 13 {
+			ack, aerr := DecodeZAPSubscribeAck(frame.Body)
+			if aerr != nil {
+				return nil, aerr
+			}
+			if ack.SubID != subID || out.SubID != 0 {
+				return nil, errors.New("zoo: unexpected ZAP acknowledgement")
+			}
+			out.SubID = ack.SubID
+			out.LatestSeq = max(out.LatestSeq, ack.LatestSeq)
+		}
+	}
+	if out.SubID != subID {
+		return nil, errors.New("zoo: missing ZAP acknowledgement")
+	}
+	return out, nil
+}
+
+// StreamZAP opens a live binary WebSocket ZAP v2 stream to /v1/ws (zero polling).
+// Sends 0x0010 Subscribe, delivers decoded 0x0013 EventPush frames on the events
+// channel, and sends 0x0012 Ack for each received sequence. Returned channels
+// close automatically when the stream ends or ctx is cancelled.
+func (z *ZooService) StreamZAP(ctx context.Context, opts *ZooReplayOpts) (<-chan ZooZAPEvent, <-chan error, error) {
+	var (
+		org            string
+		includePrivate bool
+		cursor         uint64
+		species        string
+		family         string
+	)
+	if opts != nil {
+		org = opts.Org
+		if opts.IncludePrivate != nil {
+			includePrivate = *opts.IncludePrivate
+		}
+		cursor = opts.Cursor
+		species = opts.Species
+		family = opts.Family
+	}
+
+	cfg := z.RealtimeConfig(org)
+	topic := cfg.Subjects.Public
+	var capBytes []byte
+	if includePrivate {
+		topic = cfg.Subjects.Private
+		if tok := stripBearerPrefix(z.client.apiKey); tok != "" {
+			capBytes = []byte(tok)
+		} else {
+			return nil, nil, errors.New("zoo: private stream requires IAM authorization")
+		}
+	}
+
+	ws, err := dialZapWS(ctx, cfg.WSEndpoint)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	const (
+		subID      uint32 = 1
+		subPromise uint32 = 1
+	)
+	subReq := BuildZAPRequest(
+		ZooZAPMethodSubscribe,
+		subPromise,
+		0,
+		capBytes,
+		EncodeZAPSubscribe(subID, cursor, topic),
+	)
+	if err := ws.writeBinary(subReq); err != nil {
+		_ = ws.close()
+		return nil, nil, err
+	}
+
+	firstRaw, err := ws.readBinary()
+	if err != nil {
+		_ = ws.close()
+		return nil, nil, err
+	}
+	ackResp, err := ParseZAPResponse(firstRaw)
+	if err != nil {
+		_ = ws.close()
+		return nil, nil, err
+	}
+	if ackResp.Status < 200 || ackResp.Status >= 300 {
+		_ = ws.close()
+		return nil, nil, apiErrorFromZAP(ackResp.Status, ackResp.Body, "")
+	}
+
+	ack, err := DecodeZAPSubscribeAck(ackResp.Body)
+	if err != nil || ack.SubID != subID || ackResp.PromiseID != subPromise {
+		_ = ws.close()
+		return nil, nil, errors.New("zoo: unexpected ZAP acknowledgement")
+	}
+
+	events := make(chan ZooZAPEvent, 16)
+	errs := make(chan error, 1)
+	done := make(chan struct{})
+
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = ws.close()
+		case <-done:
+		}
+	}()
+
+	go func() {
+		defer close(done)
+		defer func() { _ = ws.close() }()
+		defer close(events)
+		defer close(errs)
+
+		var nextPromise uint32 = 2
+		for {
+			raw, rerr := ws.readBinary()
+			if rerr != nil {
+				if errors.Is(rerr, io.EOF) || ctx.Err() != nil {
+					return
+				}
+				errs <- rerr
+				return
+			}
+			resp, perr := ParseZAPResponse(raw)
+			if perr != nil {
+				errs <- perr
+				return
+			}
+			if resp.Status < 200 || resp.Status >= 300 {
+				errs <- apiErrorFromZAP(resp.Status, resp.Body, "")
+				return
+			}
+			if !IsZAPEventPush(resp.Body) {
+				continue
+			}
+			push, derr := DecodeZAPEventPush(resp.Body)
+			if derr != nil {
+				errs <- derr
+				return
+			}
+			if !matchesZooTopic(push.Topic, topic) || push.SubID != subID {
+				errs <- errors.New("zoo: unexpected ZAP subscription")
+				return
+			}
+			ackFrame := BuildZAPRequest(
+				ZooZAPMethodAck,
+				nextPromise,
+				0,
+				nil,
+				EncodeZAPAck(push.Seq),
+			)
+			nextPromise++
+			if err := ws.writeBinary(ackFrame); err != nil {
+				if ctx.Err() == nil {
+					errs <- err
+				}
+				return
+			}
+
+			ev := decodeZooStreamEvent(push)
+			if !matchesZooFilter(ev, species, family) {
+				continue
+			}
+			select {
+			case events <- ev:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	return events, errs, nil
 }
