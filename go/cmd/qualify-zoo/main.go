@@ -120,6 +120,17 @@ func check(ctx context.Context, app *hanzo.ZooService) error {
 	if home.Visibility != "public" || len(home.GateSpecs) == 0 {
 		return errors.New("missing public gate policy")
 	}
+	overview, err := app.Overview(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("overview: %w", err)
+	}
+	if overview.Visibility != "public" || home.StreamURL != "/v1/zoo/stream" || !reflect.DeepEqual(home.Realtime, overview.Realtime) {
+		return errors.New("inconsistent Zoo event metadata")
+	}
+	if rt := home.Realtime; rt != nil && (rt.Protocol != "zap" || rt.Endpoint != "/v1/zap" || rt.WSEndpoint != "/v1/ws" ||
+		rt.Subjects.Public == "" || rt.Subjects.Private == "" || rt.Subjects.Public == rt.Subjects.Private) {
+		return errors.New("invalid Zoo event channels")
+	}
 	gates := make(map[string]bool)
 	for _, spec := range home.GateSpecs {
 		if spec.ID == "" || spec.Version == "" || spec.Name == "" || spec.ReceiptKey == "" || gates[spec.ID] {

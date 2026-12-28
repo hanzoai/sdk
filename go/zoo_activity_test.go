@@ -25,7 +25,14 @@ func TestZooExplicitPublicationControls(t *testing.T) {
 
 func TestZooReportBoundaries(t *testing.T) {
 	in := reflect.TypeFor[AgentHeartbeatIn]()
-	for _, forbidden := range []string{"Source", "Actor", "LastHeartbeatAt", "UpdatedAt", "Verified", "Autonomous", "ClaimedWorker"} {
+	attribution := reflect.TypeFor[ScientificAttribution]()
+	for _, key := range []string{"AgentHost", "AgentModel", "AgentModelRevision", "Worker", "Model"} {
+		field, ok := attribution.FieldByName(key)
+		if !ok || field.Type.Kind() != reflect.String {
+			t.Fatalf("missing optional scientific declaration %s", key)
+		}
+	}
+	for _, forbidden := range []string{"Source", "Actor", "LastHeartbeatAt", "UpdatedAt", "Verified", "Autonomous", "ClaimedWorker", "AgentHost", "AgentModelRevision"} {
 		if _, ok := in.FieldByName(forbidden); ok {
 			t.Fatalf("server field %s exposed in heartbeat write", forbidden)
 		}

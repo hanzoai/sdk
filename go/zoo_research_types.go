@@ -138,8 +138,23 @@ type ZooGPUSummary struct {
 	HardwareSets []string `json:"hardware_classes"`
 }
 
-// ZooHomeOut — GET /v1/zoo. Use gate_specs when rendering a certification matrix.
+// ZooRealtimeSubjects names the invalidation channels advertised by Cloud.
+type ZooRealtimeSubjects struct {
+	Public  string `json:"public"`
+	Private string `json:"private"`
+}
+
+// ZooRealtime advertises the native ZAP service alongside the application SSE stream.
+type ZooRealtime struct {
+	Protocol   string              `json:"protocol"`
+	Endpoint   string              `json:"endpoint"`
+	WSEndpoint string              `json:"ws_endpoint"`
+	Subjects   ZooRealtimeSubjects `json:"subjects"`
+}
+
+// ZooHomeOut describes GET /v1/zoo. Use gate_specs when rendering a certification matrix.
 type ZooHomeOut struct {
+	Realtime      *ZooRealtime           `json:"realtime,omitempty"`
 	Visibility    string                 `json:"visibility"`
 	GeneratedAt   string                 `json:"generated_at"`
 	DashboardURL  string                 `json:"dashboard_url"`

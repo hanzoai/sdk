@@ -32,30 +32,32 @@ type ZooIndexOpts struct {
 
 // ScientificAttribution — Science declarations about authorship. A declared worker carries no scheduler authority.
 type ScientificAttribution struct {
-	Source           string `json:"source"`
-	Provenance       string `json:"provenance"`
-	Schema           string `json:"schema,omitempty"`
-	Project          string `json:"project,omitempty"`
-	System           string `json:"system,omitempty"`
-	Subject          string `json:"subject,omitempty"`
-	Model            string `json:"model,omitempty"`
-	AgentID          string `json:"agent_id,omitempty"`
-	AgentModel       string `json:"agent_model,omitempty"`
-	AgentHarness     string `json:"agent_harness,omitempty"`
-	MCPClient        string `json:"mcp_client,omitempty"`
-	Worker           string `json:"worker,omitempty"`
-	Namespace        string `json:"namespace,omitempty"`
-	WorkflowID       string `json:"workflow_id,omitempty"`
-	ExecutionID      string `json:"execution_id,omitempty"`
-	Attempt          int    `json:"attempt,omitempty"`
-	RecordedAt       string `json:"recorded_at,omitempty"`
-	ReceivedAt       string `json:"received_at,omitempty"`
-	Seq              int64  `json:"seq,omitempty"`
-	State            string `json:"state"`
-	HistoricalImport bool   `json:"historical_import,omitempty"`
-	Scored           *bool  `json:"scored,omitempty"`
-	Autonomous       *bool  `json:"autonomous,omitempty"`
-	Conflict         bool   `json:"conflict,omitempty"`
+	Source             string `json:"source"`
+	Provenance         string `json:"provenance"`
+	Schema             string `json:"schema,omitempty"`
+	Project            string `json:"project,omitempty"`
+	System             string `json:"system,omitempty"`
+	Subject            string `json:"subject,omitempty"`
+	Model              string `json:"model,omitempty"`
+	AgentID            string `json:"agent_id,omitempty"`
+	AgentModel         string `json:"agent_model,omitempty"`
+	AgentHost          string `json:"agent_host,omitempty"`
+	AgentModelRevision string `json:"agent_model_revision,omitempty"`
+	AgentHarness       string `json:"agent_harness,omitempty"`
+	MCPClient          string `json:"mcp_client,omitempty"`
+	Worker             string `json:"worker,omitempty"`
+	Namespace          string `json:"namespace,omitempty"`
+	WorkflowID         string `json:"workflow_id,omitempty"`
+	ExecutionID        string `json:"execution_id,omitempty"`
+	Attempt            int    `json:"attempt,omitempty"`
+	RecordedAt         string `json:"recorded_at,omitempty"`
+	ReceivedAt         string `json:"received_at,omitempty"`
+	Seq                int64  `json:"seq,omitempty"`
+	State              string `json:"state"`
+	HistoricalImport   bool   `json:"historical_import,omitempty"`
+	Scored             *bool  `json:"scored,omitempty"`
+	Autonomous         *bool  `json:"autonomous,omitempty"`
+	Conflict           bool   `json:"conflict,omitempty"`
 }
 
 // QueueEntry — Use claimed_worker for the assigned machine. Target is a request and agent fields are declarations.

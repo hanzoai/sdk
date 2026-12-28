@@ -209,6 +209,7 @@ type ChainOverview struct {
 }
 
 type ZooOverviewResponse struct {
+	Realtime              *ZooRealtime       `json:"realtime,omitempty"`
 	Sources               SourceReport       `json:"sources"`
 	FamiliesEndpoint      string             `json:"families_endpoint,omitempty"`
 	SpecimensEndpoint     string             `json:"specimens_endpoint,omitempty"`
