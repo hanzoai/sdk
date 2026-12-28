@@ -1,7 +1,9 @@
 package hanzo
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -28,6 +30,49 @@ type AgentReport struct {
 	ETA           string `json:"eta,omitempty"`
 	TTLSeconds    int    `json:"ttl_seconds,omitempty"`
 	Status        string `json:"status,omitempty"`
+
+	// Omission leaves autonomy unknown, even on an active heartbeat.
+	DeclaredAutonomous *bool `json:"declared_autonomous,omitempty"`
+}
+
+// ScientistSource records Science availability. Older servers omit it.
+type ScientistSource string
+
+const (
+	ScientistReady       ScientistSource = "ready"
+	ScientistUnavailable ScientistSource = "unavailable"
+	ScientistOmitted     ScientistSource = "omitted"
+	ScientistUnsupported ScientistSource = "unsupported"
+)
+
+// ScientistDeclaration is a private Science declaration. Host and Model describe
+// the reporting agent and never identify a worker or a training target.
+type ScientistDeclaration struct {
+	Source        string `json:"source"`
+	AgentID       string `json:"agent_id"`
+	Host          string `json:"host"`
+	Status        string `json:"status"`
+	LastSeen      string `json:"last_seen"`
+	ExpiresAt     string `json:"expires_at"`
+	Project       string `json:"project"`
+	Harness       string `json:"harness,omitempty"`
+	Model         string `json:"model,omitempty"`
+	ModelRevision string `json:"model_revision,omitempty"`
+	StudyID       string `json:"study_id,omitempty"`
+	Autonomous    *bool  `json:"autonomous,omitempty"`
+}
+
+func (s *ScientistDeclaration) UnmarshalJSON(data []byte) error {
+	type declaration ScientistDeclaration
+	var row declaration
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&row) != nil || row.Source != "declared" || row.AgentID == "" || row.Host == "" ||
+		row.Status == "" || row.LastSeen == "" || row.ExpiresAt == "" || row.Project == "" {
+		return errors.New("hanzo: invalid Science declaration")
+	}
+	*s = ScientistDeclaration(row)
+	return nil
 }
 
 type AgentHeartbeatIn struct {
@@ -77,6 +122,25 @@ func (a AgentHeartbeat) valid() bool {
 	return a.Source == "declared" && a.AgentID != "" && a.LastHeartbeatAt != "" && a.UpdatedAt != "" && a.Status != ""
 }
 
+// MarshalJSON preserves an explicitly empty fleet separately from legacy
+// responses where the roster was never observed. Other indexes omit it.
+func (p ZooIndexResponse) MarshalJSON() ([]byte, error) {
+	type plain ZooIndexResponse
+	if p.Summary == nil {
+		return json.Marshal(plain(p))
+	}
+	var roster *[]ScientistDeclaration
+	if p.Scientists != nil {
+		roster = &p.Scientists
+	}
+	return json.Marshal(struct {
+		plain
+		Agents     []AgentHeartbeat        `json:"agents"`
+		Alerts     []FleetAlert            `json:"alerts"`
+		Scientists *[]ScientistDeclaration `json:"scientists,omitempty"`
+	}{plain(p), p.Agents, p.Alerts, roster})
+}
+
 func (p *ZooIndexResponse) checkFleet(q url.Values) error {
 	if p.Visibility != "private_included" || q.Get("include_private") == "false" ||
 		p.Org == "" || q.Get("org") != "" && q.Get("org") != p.Org ||
@@ -87,6 +151,24 @@ func (p *ZooIndexResponse) checkFleet(q url.Values) error {
 	for _, a := range p.Agents {
 		if !a.valid() {
 			return errors.New("hanzo: invalid Zoo session declaration")
+		}
+	}
+	// A legacy response may omit the new fields. Never infer an empty live roster.
+	if (p.ScientistSource == "") != (p.Scientists == nil) || p.ScientistSource != "" && p.Project == "" {
+		return errors.New("hanzo: incomplete Science projection")
+	}
+	switch p.ScientistSource {
+	case "", ScientistOmitted:
+	case ScientistReady, ScientistUnavailable, ScientistUnsupported:
+		if q.Get("include_scientists") != "true" {
+			return errors.New("hanzo: unexpected private Science projection")
+		}
+	default:
+		return errors.New("hanzo: invalid Science source")
+	}
+	for _, s := range p.Scientists {
+		if p.ScientistSource != ScientistReady || s.Project != p.Project || s.Source != "declared" {
+			return errors.New("hanzo: unexpected Science declaration scope")
 		}
 	}
 	return nil

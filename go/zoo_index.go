@@ -10,24 +10,25 @@ import (
 // ZooIndexOpts filters one IAM-visible page. Use History with Fleet, and View
 // or Axis with Benchmarks. Models is a comma-separated comparison set.
 type ZooIndexOpts struct {
-	TargetModel    string
-	MachineID      string
-	Phase          string
-	History        *bool
-	Status         string
-	Since          string
-	Org            string
-	IncludePrivate *bool
-	Model          string
-	Models         string
-	View           string
-	Benchmark      string
-	Domain         string
-	Track          string
-	Metric         string
-	Axis           string
-	Limit          int
-	Cursor         string
+	TargetModel       string
+	MachineID         string
+	Phase             string
+	History           *bool
+	IncludeScientists *bool
+	Status            string
+	Since             string
+	Org               string
+	IncludePrivate    *bool
+	Model             string
+	Models            string
+	View              string
+	Benchmark         string
+	Domain            string
+	Track             string
+	Metric            string
+	Axis              string
+	Limit             int
+	Cursor            string
 }
 
 // ScientificAttribution — Science declarations about authorship. A declared worker carries no scheduler authority.
@@ -158,12 +159,15 @@ type ZooIndexRecord struct {
 // ZooIndexResponse — Check sources and history_truncated before interpreting an empty page.
 type ZooIndexResponse struct {
 	// The fleet endpoint keeps agent declarations separate from managed evidence.
-	GeneratedAt string            `json:"generated_at,omitempty"`
-	Org         string            `json:"org,omitempty"`
-	Agents      []AgentHeartbeat  `json:"agents,omitempty"`
-	Alerts      []FleetAlert      `json:"alerts,omitempty"`
-	Summary     *FleetSummary     `json:"summary,omitempty"`
-	Leases      []GenerationLease `json:"leases,omitempty"`
+	GeneratedAt     string                 `json:"generated_at,omitempty"`
+	Org             string                 `json:"org,omitempty"`
+	Project         string                 `json:"project,omitempty"`
+	ScientistSource ScientistSource        `json:"scientist_source,omitempty"`
+	Scientists      []ScientistDeclaration `json:"scientists,omitempty"`
+	Agents          []AgentHeartbeat       `json:"agents,omitempty"`
+	Alerts          []FleetAlert           `json:"alerts,omitempty"`
+	Summary         *FleetSummary          `json:"summary,omitempty"`
+	Leases          []GenerationLease      `json:"leases,omitempty"`
 
 	ObservedAt       string           `json:"observed_at,omitempty"`
 	HistoryTruncated bool             `json:"history_truncated,omitempty"`
@@ -190,7 +194,8 @@ func (z *ZooService) readIndex(ctx context.Context, path string, q url.Values) (
 		if err := out.checkFleet(q); err != nil {
 			return nil, err
 		}
-	} else if out.Visibility != zooVisibility(q) || out.Agents != nil || out.Leases != nil || out.Alerts != nil || out.Summary != nil {
+	} else if out.Visibility != zooVisibility(q) || out.Agents != nil || out.Leases != nil || out.Alerts != nil || out.Summary != nil ||
+		out.Project != "" || out.ScientistSource != "" || out.Scientists != nil {
 		return nil, errors.New("hanzo: unexpected Zoo index scope")
 	}
 	if out.Sources.Research == "" || out.Data == nil || out.Total < len(out.Data) {
@@ -210,7 +215,7 @@ func (z *ZooService) readIndex(ctx context.Context, path string, q url.Values) (
 	return out, nil
 }
 
-func (z *ZooService) index(ctx context.Context, path string, opts *ZooIndexOpts) (*ZooIndexResponse, error) {
+func zooIndexQuery(path string, opts *ZooIndexOpts) url.Values {
 	q := url.Values{}
 	if opts != nil {
 		addScopeQuery(q, opts.Org, opts.IncludePrivate)
@@ -218,6 +223,9 @@ func (z *ZooService) index(ctx context.Context, path string, opts *ZooIndexOpts)
 		setIfNotEmpty(q, "since", opts.Since)
 		setIfNotEmpty(q, "model", opts.Model)
 		if path == "/fleet" {
+			if opts.IncludeScientists != nil {
+				q.Set("include_scientists", strconv.FormatBool(*opts.IncludeScientists))
+			}
 			setIfNotEmpty(q, "target_model", opts.TargetModel)
 			setIfNotEmpty(q, "machine_id", opts.MachineID)
 			setIfNotEmpty(q, "phase", opts.Phase)
@@ -237,7 +245,11 @@ func (z *ZooService) index(ctx context.Context, path string, opts *ZooIndexOpts)
 			q.Set("limit", strconv.Itoa(opts.Limit))
 		}
 	}
-	return z.readIndex(ctx, path, q)
+	return q
+}
+
+func (z *ZooService) index(ctx context.Context, path string, opts *ZooIndexOpts) (*ZooIndexResponse, error) {
+	return z.readIndex(ctx, path, zooIndexQuery(path, opts))
 }
 
 // Hypotheses reads GET /v1/zoo/hypotheses.
@@ -275,7 +287,8 @@ func (z *ZooService) Replications(ctx context.Context, opts *ZooIndexOpts) (*Zoo
 	return z.index(ctx, "/replications", opts)
 }
 
-// Fleet returns private IAM session reports. IncludePrivate=true also requests managed execution records.
+// Fleet returns private IAM session reports. IncludeScientists adds Science
+// declarations independently of IncludePrivate, which requests managed execution.
 func (z *ZooService) Fleet(ctx context.Context, opts *ZooIndexOpts) (*ZooIndexResponse, error) {
 	return z.index(ctx, "/fleet", opts)
 }
