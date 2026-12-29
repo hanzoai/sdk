@@ -675,6 +675,7 @@ type QChainState struct {
 type QuasarServiceLease struct {
 	Service string `json:"service"`
 	Epoch   uint64 `json:"epoch"`
+	// OwnerID stays empty on the public chain reader.
 	OwnerID string `json:"owner_id"`
 }
 
@@ -691,14 +692,21 @@ type QuasarState struct {
 	SQL                   *QuasarServiceLease `json:"sql,omitempty"`
 }
 
+// PoAIAnchor is a Hanzo Credited log. SettledAt is the optional block time.
+// Verify finality separately using Tx. Wei amounts are unsigned decimal strings.
 type PoAIAnchor struct {
-	ID           string `json:"id"`
-	Kind         string `json:"kind"`
-	ArtifactSHA  string `json:"artifact_sha256"`
-	Study        string `json:"study,omitempty"`
-	ChainID      int64  `json:"chain_id"`
-	AnchorStatus string `json:"anchor_status"`
-	RecordedAt   string `json:"recorded_at,omitempty"`
+	Claim       string `json:"claim"`
+	ChainID     int64  `json:"chain_id"`
+	Block       uint64 `json:"block"`
+	Tx          string `json:"tx"`
+	User        string `json:"user"`
+	Provider    string `json:"provider"`
+	UserWei     string `json:"user_wei"`
+	ProviderWei string `json:"provider_wei"`
+	SettledAt   string `json:"settled_at,omitempty"`
+
+	// Deprecated: the public credit event contains no study or release evidence.
+	ID, Kind, ArtifactSHA, Study, AnchorStatus, RecordedAt string `json:"-"`
 }
 
 type GovernanceLinks struct {
@@ -724,6 +732,8 @@ type ZooChainResponse struct {
 	Quasar       *QuasarState       `json:"quasar,omitempty"`
 	PoAIAnchors  []PoAIAnchor       `json:"poai_anchors"`
 	Governance   GovernanceLinks    `json:"governance"`
+	// PoAIAnchorsStatus distinguishes observed empty windows from interrupted reads.
+	PoAIAnchorsStatus ZooAnchorWindow `json:"-"`
 }
 
 type MonetizationSpec struct {
