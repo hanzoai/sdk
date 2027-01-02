@@ -17,7 +17,7 @@
       "mcp": "/v1/mcp"
     },
     "schemes": {
-      "direct_pq": "zap+pq://",
+      "direct_pq": "zap://",
       "webtransport": "https://zap.hanzo.ai/v1/zap",
       "websocket": "wss://api.hanzo.ai/v1/ws",
       "http2_rpc": "https://api.hanzo.ai/v1/zap",

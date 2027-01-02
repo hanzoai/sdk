@@ -55,11 +55,11 @@ Hanzo provides two distinct, complementary tiers across every major programming 
 
 Every official Hanzo SDK speaks the canonical `/v1/<svc>` API surface ([HIP-0119](https://hips.hanzo.ai/hip-0119-hanzo-service-conventions) / [HIP-0128](https://hips.hanzo.ai/hip-0128-resource-surface-standard) — never `/api/*`, zero gRPC, zero sidecars) over **Pure-PQ Native Binary ZAP**, **HTTP/REST**, **WebSocket**, and **SSE**:
 
-### Canonical Transports (`/v1/zap`, `/v1/ws`, `/v1/sse`, `zap+pq://`)
+### Canonical Transports (`/v1/zap`, `/v1/ws`, `/v1/sse`, `zap://`)
 
 | Transport | Canonical Endpoint / Scheme | Content Type / Security | Use Case |
 | :--- | :--- | :--- | :--- |
-| **Native Binary ZAP (Direct)** | `zap+pq://<host>:<port>` | Pure-PQ TLS (`ML-KEM-1024` + `ML-DSA-65`), zero-copy binary | Inter-service, node (`:3692`), cloud (`:9653`), and Quasar HA coordination (`:9182`, [HIP-1482](https://hips.hanzo.ai/hip-1482-quasar-infrastructure-ha-fencing-and-poai-compute-receipts)) |
+| **Native Binary ZAP (Direct)** | `zap://<host>.zt` (`:9999`) · `zap:///run/hanzo/hanzod.zap.sock` | Pure-PQ TLS (`ML-KEM-1024` + `ML-DSA-65`), zero-copy binary | Inter-service, node, cloud, storage, and Quasar HA coordination (`:9999`, [HIP-1482](https://hips.hanzo.ai/hip-1482-quasar-infrastructure-ha-fencing-and-poai-compute-receipts)) |
 | **ZAP over WebTransport / HTTP/2** | `POST https://api.hanzo.ai/v1/zap` · `https://zap.hanzo.ai/v1/zap` | `application/x-zap`, `ZPT1` stateless session tickets (`Method.TICKET`) | Primary full-duplex and unary zero-JSON RPC for Web, Desktop, CLI, and SDKs |
 | **Binary WebSocket Duplex** | `wss://api.hanzo.ai/v1/ws` | Binary ZAP frames (`ZPT1` ticket or IAM bearer) | Universal duplex fallback for browsers and NAT-traversed clients |
 | **HTTP/2 SSE Stream** | `GET https://api.hanzo.ai/v1/sse?topic=...` | `text/event-stream` | Cursor-resumable event streams and external SSE compatibility |
